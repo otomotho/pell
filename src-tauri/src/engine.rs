@@ -34,6 +34,8 @@ pub struct TabInfo {
     pub id: TabId,
     pub url: String,
     pub title: String,
+    /// Whether the page finished loading; `tab-updated` fires on start too.
+    pub finished: bool,
 }
 
 /// One visible page and where it draws.
@@ -222,7 +224,15 @@ impl ContentEngine for TauriEngine {
                 let title = title_of(payload.url());
                 let finished = payload.event() == PageLoadEvent::Finished;
                 tauri::async_runtime::spawn(async move {
-                    let _ = app.emit("tab-updated", TabInfo { id, title, url });
+                    let _ = app.emit(
+                        "tab-updated",
+                        TabInfo {
+                            id,
+                            title,
+                            url,
+                            finished,
+                        },
+                    );
                     if finished {
                         if let Ok(map) = hidden.lock() {
                             if let Some(selectors) = map.get(&id) {
@@ -268,6 +278,7 @@ impl ContentEngine for TauriEngine {
             id,
             url: url.to_string(),
             title: title_of(&url),
+            finished: false,
         })
     }
 
