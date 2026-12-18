@@ -7,6 +7,7 @@ mod blocker;
 mod com;
 mod engine;
 mod extensions;
+mod storage;
 
 use std::path::PathBuf;
 
@@ -202,6 +203,84 @@ async fn extension_entries(app: AppHandle) -> Result<Vec<extensions::ExtensionEn
         .collect())
 }
 
+#[tauri::command]
+async fn record_visit(
+    store: State<'_, storage::Store>,
+    url: String,
+    title: String,
+) -> Result<(), String> {
+    let mut saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    saved.record(&url, &title, storage::now_ms())
+}
+
+#[tauri::command]
+async fn search_history(
+    store: State<'_, storage::Store>,
+    query: String,
+    limit: usize,
+) -> Result<Vec<storage::Entry>, String> {
+    let saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    Ok(saved.search(&query, limit))
+}
+
+#[tauri::command]
+async fn list_history(
+    store: State<'_, storage::Store>,
+    limit: usize,
+) -> Result<Vec<storage::Entry>, String> {
+    let saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    Ok(saved.recent(limit))
+}
+
+#[tauri::command]
+async fn clear_history(store: State<'_, storage::Store>) -> Result<(), String> {
+    let mut saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    saved.clear()
+}
+
+#[tauri::command]
+async fn list_bookmarks(store: State<'_, storage::Store>) -> Result<Vec<storage::Entry>, String> {
+    let saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    Ok(saved.bookmarks())
+}
+
+#[tauri::command]
+async fn toggle_bookmark(
+    store: State<'_, storage::Store>,
+    url: String,
+    title: String,
+) -> Result<bool, String> {
+    let mut saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    saved.toggle_bookmark(&url, &title, storage::now_ms())
+}
+
+#[tauri::command]
+async fn is_bookmarked(store: State<'_, storage::Store>, url: String) -> Result<bool, String> {
+    let saved = store
+        .0
+        .lock()
+        .map_err(|_| "storage lock poisoned".to_string())?;
+    Ok(saved.is_bookmarked(&url))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -210,6 +289,9 @@ pub fn run() {
             let extensions = extensions_dir(app.handle())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             std::fs::create_dir_all(&extensions)?;
+            let data = app_data(app.handle())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            app.manage(storage::Store::open(data));
             app.manage(Tabs::new(extensions.clone()));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Search")
@@ -236,7 +318,14 @@ pub fn run() {
             suspend_tab,
             resume_tab,
             blocked_count,
-            extension_entries
+            extension_entries,
+            record_visit,
+            search_history,
+            list_history,
+            clear_history,
+            list_bookmarks,
+            toggle_bookmark,
+            is_bookmarked
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -4,7 +4,8 @@
   import { onMount } from "svelte";
 
   type Tab = { id: number; url: string; title: string; loaded: boolean };
-  type TabInfo = { id: number; url: string; title: string };
+  type TabInfo = { id: number; url: string; title: string; finished: boolean };
+  type HistoryEntry = { url: string; title: string; at: number };
   type Rect = { x: number; y: number; width: number; height: number };
   type Session = { tabs: string[]; active: number | null };
   type ExtensionEntry = {
@@ -33,6 +34,17 @@
 
   let showExtensions = $state(false);
   let extensionEntries: ExtensionEntry[] = $state([]);
+
+  // History, bookmarks and address-bar suggestions.
+  let showHistory = $state(false);
+  let showBookmarks = $state(false);
+  let historyQuery = $state("");
+  let historyEntries: HistoryEntry[] = $state([]);
+  let bookmarkEntries: HistoryEntry[] = $state([]);
+  let suggestions: HistoryEntry[] = $state([]);
+  let suggestionIndex = $state(-1);
+  let suggestionsOpen = $state(false);
+  let currentBookmarked = $state(false);
 
   let hostRect: Rect = $state({ x: 0, y: 0, width: 0, height: 0 });
 
@@ -211,21 +223,27 @@
     drag = null;
   }
 
-  async function go(event: Event) {
-    event.preventDefault();
-    const input = address.trim();
-    if (!input) return;
+  async function navigate(input: string) {
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    suggestionsOpen = false;
+    suggestionIndex = -1;
     if (activeId === null) {
-      await openTab(input);
+      await openTab(trimmed);
       return;
     }
     const tab = tabs.find((t) => t.id === activeId);
     if (tab) {
-      tab.url = input;
+      tab.url = trimmed;
       tab.loaded = true;
     }
-    await invoke("navigate_tab", { id: activeId, input });
+    await invoke("navigate_tab", { id: activeId, input: trimmed });
     scheduleSave();
+  }
+
+  async function go(event: Event) {
+    event.preventDefault();
+    await navigate(address);
   }
 
   async function back() {
@@ -263,6 +281,144 @@
     await openTab(`chrome-extension://${entry.id}/${entry.popup}`);
   }
 
+  // Address-bar autocomplete, backed by the Rust history search.
+  let suggestionTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function scheduleSuggestions(query: string) {
+    clearTimeout(suggestionTimer);
+    const trimmed = query.trim();
+    if (!trimmed) {
+      suggestions = [];
+      suggestionsOpen = false;
+      suggestionIndex = -1;
+      return;
+    }
+    suggestionTimer = setTimeout(async () => {
+      const found = await invoke<HistoryEntry[]>("search_history", {
+        query: trimmed,
+        limit: 8,
+      });
+      // The field may have changed while the search was in flight.
+      if (address.trim() !== trimmed) return;
+      suggestions = found;
+      suggestionsOpen = suggestions.length > 0;
+      suggestionIndex = -1;
+    }, 120);
+  }
+
+  async function chooseSuggestion(entry: HistoryEntry) {
+    address = entry.url;
+    await navigate(entry.url);
+  }
+
+  function addressKeydown(event: KeyboardEvent) {
+    if (suggestionsOpen && suggestions.length > 0) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        suggestionIndex = (suggestionIndex + 1) % suggestions.length;
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        suggestionIndex = suggestionIndex <= 0 ? suggestions.length - 1 : suggestionIndex - 1;
+        return;
+      }
+      if (event.key === "Escape") {
+        suggestionsOpen = false;
+        suggestionIndex = -1;
+        return;
+      }
+      if (event.key === "Enter" && suggestionIndex >= 0) {
+        event.preventDefault();
+        chooseSuggestion(suggestions[suggestionIndex]);
+        return;
+      }
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      go(event);
+    }
+  }
+
+  async function loadHistory(query = historyQuery) {
+    historyEntries = await invoke<HistoryEntry[]>("search_history", {
+      query,
+      limit: 200,
+    });
+  }
+
+  async function toggleHistory() {
+    showHistory = !showHistory;
+    if (showHistory) {
+      showBookmarks = false;
+      await loadHistory();
+    }
+  }
+
+  async function loadBookmarks() {
+    bookmarkEntries = await invoke<HistoryEntry[]>("list_bookmarks");
+  }
+
+  async function toggleBookmarks() {
+    showBookmarks = !showBookmarks;
+    if (showBookmarks) {
+      showHistory = false;
+      await loadBookmarks();
+    }
+  }
+
+  async function clearHistory() {
+    await invoke("clear_history");
+    historyEntries = [];
+    suggestions = [];
+  }
+
+  async function openSaved(entry: HistoryEntry) {
+    showHistory = false;
+    showBookmarks = false;
+    await openTab(entry.url);
+  }
+
+  async function removeBookmark(entry: HistoryEntry) {
+    await invoke("toggle_bookmark", { url: entry.url, title: entry.title });
+    await loadBookmarks();
+  }
+
+  async function bookmarkCurrent() {
+    if (activeId === null) return;
+    const tab = tabs.find((t) => t.id === activeId);
+    if (!tab) return;
+    currentBookmarked = await invoke<boolean>("toggle_bookmark", {
+      url: tab.url,
+      title: tab.title,
+    });
+    if (showBookmarks) await loadBookmarks();
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    if (event.shiftKey && event.key.toLowerCase() === "b") {
+      event.preventDefault();
+      toggleBookmarks().catch(console.error);
+    } else if (!event.shiftKey && event.key.toLowerCase() === "y") {
+      event.preventDefault();
+      toggleHistory().catch(console.error);
+    }
+  }
+
+  // Keeps the star in sync with the active tab.
+  $effect(() => {
+    const tab = tabs.find((t) => t.id === activeId);
+    const url = tab?.url ?? "";
+    if (!url) {
+      currentBookmarked = false;
+      return;
+    }
+    invoke<boolean>("is_bookmarked", { url })
+      .then((value) => (currentBookmarked = value))
+      .catch(console.error);
+  });
+
   async function restoreSession() {
     const session = await invoke<Session | null>("load_session");
     if (!session || session.tabs.length === 0) {
@@ -284,6 +440,7 @@
     const observer = new ResizeObserver(syncBounds);
     observer.observe(host);
     window.addEventListener("resize", syncBounds);
+    window.addEventListener("keydown", onKeydown);
 
     const stopTabUpdates = listen<TabInfo>("tab-updated", (event) => {
       tabs = tabs.map((t) =>
@@ -292,6 +449,13 @@
           : t,
       );
       if (activeId === event.payload.id) address = event.payload.url;
+      // Only a finished page load is a visit: `tab-updated` fires on start too.
+      if (event.payload.finished && /^https?:/.test(event.payload.url)) {
+        invoke("record_visit", {
+          url: event.payload.url,
+          title: event.payload.title,
+        }).catch(console.error);
+      }
       scheduleSave();
     });
     const stopAdUpdates = listen<number>("ad-blocked", () => {
@@ -301,6 +465,7 @@
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", syncBounds);
+      window.removeEventListener("keydown", onKeydown);
       stopTabUpdates.then((unlisten) => unlisten());
       stopAdUpdates.then((unlisten) => unlisten());
     };
@@ -349,18 +514,38 @@
         <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">←</button>
         <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">→</button>
         <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">⟳</button>
-        <input
-          id="address"
-          bind:value={address}
-          placeholder="Address or search"
-          spellcheck="false"
-          onkeydown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              go(e);
-            }
-          }}
-        />
+        <div class="address-wrap">
+          <input
+            id="address"
+            value={address}
+            placeholder="Address or search"
+            spellcheck="false"
+            autocomplete="off"
+            oninput={(event) => {
+              address = (event.currentTarget as HTMLInputElement).value;
+              scheduleSuggestions(address);
+            }}
+            onkeydown={addressKeydown}
+            onblur={() => (suggestionsOpen = false)}
+          />
+          {#if suggestionsOpen && suggestions.length > 0}
+            <ul class="suggestions">
+              {#each suggestions as entry, index (entry.url + entry.at)}
+                <li>
+                  <button
+                    type="button"
+                    class:selected={index === suggestionIndex}
+                    onmousedown={(event) => event.preventDefault()}
+                    onclick={() => chooseSuggestion(entry)}
+                  >
+                    <span class="suggestion-title">{entry.title || entry.url}</span>
+                    <span class="suggestion-url">{entry.url}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
         <input
           id="hide-input"
           bind:value={hideSelector}
@@ -379,12 +564,79 @@
         <button id="add-pane" type="button" onclick={addPane} disabled={extraIds.length === 0 || extraIds.length >= 3} title="Add a pane">＋</button>
         <button id="sidebar" type="button" onclick={() => (sidebar = !sidebar)} title="Tabs on the side">▤</button>
         <button id="extensions-toggle" type="button" onclick={toggleExtensions} title="Extensions">Ext</button>
+        <button
+          id="bookmark-page"
+          type="button"
+          class:on={currentBookmarked}
+          onclick={bookmarkCurrent}
+          disabled={activeId === null}
+          title="Bookmark this page"
+        >{currentBookmarked ? "★" : "☆"}</button>
+        <button id="history-toggle" type="button" onclick={toggleHistory} title="History (Ctrl+Y)">History</button>
+        <button id="bookmarks-toggle" type="button" onclick={toggleBookmarks} title="Bookmarks (Ctrl+Shift+B)">Bookmarks</button>
       </form>
 
       <div class="status">
         <span id="blocked">Ads blocked: {blocked}</span>
         {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
       </div>
+
+      {#if showHistory}
+        <section class="panel">
+          <div class="panel-head">
+            <input
+              class="panel-search"
+              value={historyQuery}
+              oninput={(event) => {
+                historyQuery = (event.currentTarget as HTMLInputElement).value;
+                loadHistory(historyQuery);
+              }}
+              placeholder="Search history…"
+              spellcheck="false"
+              autocomplete="off"
+            />
+            <button type="button" onclick={clearHistory}>Clear history</button>
+            <button type="button" onclick={toggleHistory}>Close</button>
+          </div>
+          <ul>
+            {#each historyEntries as entry (entry.url + entry.at)}
+              <li>
+                <button type="button" class="entry" onclick={() => openSaved(entry)} title={entry.url}>
+                  <span class="entry-title">{entry.title || entry.url}</span>
+                  <span class="entry-url">{entry.url}</span>
+                </button>
+              </li>
+            {:else}
+              <li class="muted">No history yet.</li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if showBookmarks}
+        <section class="panel">
+          <div class="panel-head">
+            <span class="panel-title">Bookmarks</span>
+            <button type="button" onclick={bookmarkCurrent} disabled={activeId === null}>
+              {currentBookmarked ? "Remove this page" : "Bookmark this page"}
+            </button>
+            <button type="button" onclick={toggleBookmarks}>Close</button>
+          </div>
+          <ul>
+            {#each bookmarkEntries as entry (entry.url)}
+              <li class="bookmark">
+                <button type="button" class="entry" onclick={() => openSaved(entry)} title={entry.url}>
+                  <span class="entry-title">{entry.title || entry.url}</span>
+                  <span class="entry-url">{entry.url}</span>
+                </button>
+                <button type="button" class="remove" onclick={() => removeBookmark(entry)} title="Remove bookmark">×</button>
+              </li>
+            {:else}
+              <li class="muted">No bookmarks yet.</li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
 
       {#if showExtensions}
         <section class="extensions">
@@ -529,10 +781,18 @@
 
   .bar {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     padding: 6px 8px;
     background: #1b1b1f;
     border-bottom: 1px solid #2a2a30;
+  }
+
+  .address-wrap {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 180px;
   }
 
   .bar input {
@@ -600,6 +860,169 @@
     background: #26262c;
     color: inherit;
     cursor: pointer;
+  }
+
+  #bookmark-page.on {
+    color: #f5c542;
+  }
+
+  .suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    margin: 4px 0 0;
+    padding: 4px;
+    list-style: none;
+    background: #101014;
+    border: 1px solid #2f2f36;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px #0008;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .suggestions button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .suggestions button:hover,
+  .suggestions button.selected {
+    background: #26262c;
+  }
+
+  .suggestion-title,
+  .suggestion-url {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .suggestion-url {
+    font-size: 12px;
+    color: #8a8a93;
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    max-height: 40vh;
+    background: #101014;
+    border-bottom: 1px solid #2a2a30;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title {
+    font-weight: 600;
+  }
+
+  .panel-head input {
+    flex: 1;
+    padding: 6px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 8px;
+    background: #1b1b1f;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .panel-head input:focus {
+    border-color: #5b8def;
+  }
+
+  .panel-head button {
+    padding: 4px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #26262c;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .panel-head button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .panel ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-y: auto;
+  }
+
+  .panel li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .entry {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .entry:hover {
+    background: #26262c;
+  }
+
+  .entry-title,
+  .entry-url {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .entry-url {
+    font-size: 12px;
+    color: #8a8a93;
+  }
+
+  .remove {
+    padding: 2px 8px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #26262c;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .muted {
+    padding: 6px 8px;
+    color: #77777f;
   }
 
   .content {

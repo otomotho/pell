@@ -31,17 +31,28 @@ pnpm test:smoke       # CDP end-to-end test, see below
   `%APPDATA%\app.search.windows\Extensions\<name>`; wry loads every subfolder at startup
   (WebView2 `AddBrowserExtension`), and the profile gives each one its real id.
 - `src-tauri/src/com.rs` - helpers for WebView2 COM string out-parameters.
+- `src-tauri/src/storage.rs` - history and bookmarks, kept in memory and
+  saved as JSON. History is capped at 5000 entries (newest first), a repeat
+  visit of the same URL within 3 seconds is merged, and both files are written
+  atomically. Unit tests: `cargo test`.
 - `src-tauri/src/lib.rs` - commands bridging the chrome and the engine
   (`open_tab`, `close_tab`, `navigate_tab`, `back_tab`, `forward_tab`,
   `reload_tab`, `activate_tab`, `set_bounds`, `apply_layout`, `tab_layout`,
   `hide_selector`, `suspend_tab`, `resume_tab`, `blocked_count`,
-  `extension_entries`, `load_session`, `save_session`).
+  `extension_entries`, `load_session`, `save_session`, `record_visit`,
+  `search_history`, `list_history`, `clear_history`, `list_bookmarks`,
+  `toggle_bookmark`, `is_bookmarked`).
 - The chrome decides what is visible: one page, or up to four side by side in
   split view (draggable dividers), sent to the engine as a layout
   (`apply_layout`). Tabs show at the top or in a side panel; both use the
   same list.
 - Sessions are saved to `%APPDATA%\app.search.windows\session.json` (atomic write),
   and restored lazily: only the active tab loads, the others wait for a click.
+- History and bookmarks live next to it in `history.json` and `bookmarks.json`.
+  The chrome records a visit when a content tab finishes loading
+  (`tab-updated` with `finished: true`, http/https only). History panel:
+  Ctrl+Y or the History button; bookmarks panel: Ctrl+Shift+B or the
+  Bookmarks button; the address field autocompletes from history.
 - `static/fixture.html` - a page the smoke test loads, no network needed.
 
 ## Invariants
