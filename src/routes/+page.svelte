@@ -6,7 +6,14 @@
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import { onMount, tick } from "svelte";
 
-  type Tab = { id: number; url: string; title: string; loaded: boolean };
+  type Tab = {
+    id: number;
+    url: string;
+    title: string;
+    loaded: boolean;
+    discarded: boolean;
+    lastUsed: number;
+  };
   type TabInfo = { id: number; url: string; title: string; finished: boolean };
   type HistoryEntry = { url: string; title: string; at: number };
   type Rect = { x: number; y: number; width: number; height: number };
@@ -41,6 +48,9 @@
   let host: HTMLDivElement;
 
   let sidebar = $state(false);
+
+  // Background tabs are unloaded after this many seconds of inactivity.
+  let sleepAfter = $state(Number(localStorage.getItem("sleep-after") ?? 600));
 
   // Split view: the active page plus up to three more, with their widths.
   let extraIds: number[] = $state([]);
@@ -168,7 +178,7 @@
       input: lazy ? "about:blank" : input,
       rect: contentRect(),
     });
-    tabs.push({ ...info, url: input, loaded: !lazy });
+    tabs.push({ ...info, url: input, loaded: !lazy, discarded: false, lastUsed: Date.now() });
     activeId = info.id;
     extraIds = [];
     ratios = [];
@@ -179,12 +189,26 @@
   async function activate(id: number) {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
+    // A sleeping tab has no webview left: reopen it and take the new id.
+    if (tab.discarded) {
+      const info = await invoke<TabInfo>("open_tab", { input: tab.url, rect: contentRect() });
+      tabs = tabs.map((t) =>
+        t.id === id ? { ...t, id: info.id, discarded: false, loaded: true, lastUsed: Date.now() } : t,
+      );
+      activeId = info.id;
+      address = tab.url;
+      await invoke("activate_tab", { id: info.id, rect: contentRect() });
+      await applyLayout();
+      scheduleSave();
+      return;
+    }
     if (findOpen && id !== activeId) closeFind();
     if (extraIds.includes(id) || id !== activeId) {
       extraIds = [];
       ratios = [];
     }
     activeId = id;
+    tab.lastUsed = Date.now();
     address = tab.url;
     await invoke("activate_tab", { id, rect: contentRect() });
     if (!tab.loaded) {
@@ -202,7 +226,8 @@
       closedStack.push(closing.url);
       if (closedStack.length > 10) closedStack.shift();
     }
-    await invoke("close_tab", { id });
+    // A sleeping tab is already gone from the engine.
+    if (!closing?.discarded) await invoke("close_tab", { id });
     tabs = tabs.filter((t) => t.id !== id);
     if (extraIds.includes(id)) {
       extraIds = extraIds.filter((other) => other !== id);
@@ -653,6 +678,21 @@
     }
   }
 
+  async function discardIdleTabs() {
+    if (sleepAfter <= 0) return;
+    const visible = new Set(visibleIds());
+    for (const tab of [...tabs]) {
+      if (visible.has(tab.id) || tab.discarded) continue;
+      if (Date.now() - tab.lastUsed < sleepAfter * 1000) continue;
+      try {
+        await invoke("discard_tab", { id: tab.id });
+        tabs = tabs.map((t) => (t.id === tab.id ? { ...t, discarded: true, loaded: false } : t));
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
   onMount(() => {
     measure();
     restoreSession().catch(console.error);
@@ -660,6 +700,7 @@
 
     const observer = new ResizeObserver(syncBounds);
     observer.observe(host);
+    const idleTimer = setInterval(discardIdleTabs, 15_000);
     window.addEventListener("resize", syncBounds);
     window.addEventListener("keydown", onKeydown);
 
@@ -701,6 +742,7 @@
 
     return () => {
       observer.disconnect();
+      clearInterval(idleTimer);
       window.removeEventListener("resize", syncBounds);
       window.removeEventListener("keydown", onKeydown);
       stopTabUpdates.then((unlisten) => unlisten());
@@ -718,9 +760,11 @@
       class="tab"
       class:active={tab.id === activeId}
       class:split={extraIds.includes(tab.id)}
+      class:sleeping={tab.discarded}
       onclick={() => activate(tab.id)}
-      title={tab.url}
+      title={tab.discarded ? `${tab.url} (asleep)` : tab.url}
     >
+      {#if tab.discarded}<span class="zzz">💤</span>{/if}
       <span class="title">{tab.title || "New tab"}</span>
       <span
         class="close"
@@ -850,6 +894,15 @@
 
       <div class="status">
         <span id="blocked">Ads blocked: {blocked}</span>
+        <span class="sleep">
+          Sleep after
+          <select id="sleep-after" bind:value={sleepAfter} onchange={() => localStorage.setItem("sleep-after", String(sleepAfter))}>
+            <option value={10}>10 s</option>
+            <option value={60}>1 min</option>
+            <option value={600}>10 min</option>
+            <option value={0}>never</option>
+          </select>
+        </span>
         <span class="status-right">
           {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
           {#if updateMessage}<span id="update-status">{updateMessage}</span>{/if}
@@ -1093,6 +1146,14 @@
     outline: 1px dashed #5b8def;
   }
 
+  .tab.sleeping {
+    opacity: 0.55;
+  }
+
+  .zzz {
+    font-size: 11px;
+  }
+
   .title {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1175,6 +1236,21 @@
     color: #8a8a93;
     background: #161619;
     border-bottom: 1px solid #2a2a30;
+  }
+
+  .sleep {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .sleep select {
+    padding: 0 2px;
+    border: 1px solid #2f2f36;
+    border-radius: 4px;
+    background: #101014;
+    color: inherit;
+    font-size: 11px;
   }
 
   .status-right {

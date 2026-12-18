@@ -97,6 +97,9 @@ pub trait ContentEngine: Send + Sync {
     fn set_bounds(&mut self, id: TabId, rect: Rect) -> Result<(), String>;
     fn activate(&mut self, id: TabId, rect: Rect) -> Result<(), String>;
     fn hide_selector(&mut self, id: TabId, selector: &str) -> Result<(), String>;
+    /// Closes a tab's webview and forgets it: the chrome keeps the tab's URL
+    /// and reopens it on demand.
+    fn discard(&mut self, id: TabId) -> Result<(), String>;
     /// Starts a find session for `query`, or moves to the next/previous match
     /// when the query did not change.
     fn find(&mut self, app: &AppHandle, id: TabId, query: &str, forward: bool)
@@ -537,6 +540,20 @@ impl ContentEngine for TauriEngine {
             .webview
             .eval(hide_js(&selectors))
             .map_err(|e| e.to_string())
+    }
+
+    fn discard(&mut self, id: TabId) -> Result<(), String> {
+        let tab = self.tabs.remove(&id).ok_or("no such tab")?;
+        if self.active == Some(id) {
+            self.active = None;
+        }
+        if let Ok(mut map) = self.hidden.lock() {
+            map.remove(&id);
+        }
+        if let Ok(mut map) = self.find_tokens.lock() {
+            map.remove(&id);
+        }
+        tab.webview.close().map_err(|e| e.to_string())
     }
 
     fn find(&mut self, app: &AppHandle, id: TabId, query: &str, forward: bool) -> Result<(), String> {

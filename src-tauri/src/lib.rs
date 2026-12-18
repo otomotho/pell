@@ -192,6 +192,14 @@ async fn resume_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn discard_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .discard(id)
+}
+
+#[tauri::command]
 async fn blocked_count(tabs: State<'_, Tabs>) -> Result<u32, String> {
     Ok(tabs
         .0
@@ -338,6 +346,7 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             app.manage(storage::Store::open(data));
             app.manage(Tabs::new(extensions.clone()));
+
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Search")
                 .inner_size(1280.0, 800.0)
@@ -368,6 +377,7 @@ pub fn run() {
             suspend_tab,
             resume_tab,
             blocked_count,
+            discard_tab,
             extension_entries,
             record_visit,
             search_history,
