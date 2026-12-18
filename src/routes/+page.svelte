@@ -3,7 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { relaunch } from "@tauri-apps/plugin-process";
   import { check, type Update } from "@tauri-apps/plugin-updater";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
   type Tab = { id: number; url: string; title: string; loaded: boolean };
   type TabInfo = { id: number; url: string; title: string; finished: boolean };
@@ -17,6 +17,16 @@
     popup: string | null;
   };
   type Pane = { id: number; rect: Rect };
+  type NewWindowRequest = { tab: number; url: string };
+  type FindResult = { tab: number; count: number; active: number };
+  type DownloadEntry = {
+    id: number;
+    tab: number;
+    url: string;
+    file: string;
+    path: string;
+    state: "started" | "finished" | "failed";
+  };
 
   const GAP = 6; // pixels left between panes for the divider
   const MIN_RATIO = 0.15;
@@ -51,6 +61,23 @@
   let suggestionIndex = $state(-1);
   let suggestionsOpen = $state(false);
   let currentBookmarked = $state(false);
+
+  // Find bar, driven by WebView2's find session in the active tab.
+  let findOpen = $state(false);
+  let findQuery = $state("");
+  let findCount = $state(0);
+  let findActive = $state(-1);
+  let sentQuery = "";
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  let findInput = $state<HTMLInputElement>();
+  let addressInput = $state<HTMLInputElement>();
+
+  // Downloads reported by the engine's on_download hook.
+  let showDownloads = $state(false);
+  let downloads: DownloadEntry[] = $state([]);
+
+  // URLs of recently closed tabs, for Ctrl+Shift+T (oldest first).
+  let closedStack: string[] = [];
 
   let hostRect: Rect = $state({ x: 0, y: 0, width: 0, height: 0 });
 
@@ -131,6 +158,7 @@
   }
 
   async function openTab(input = "about:blank", lazy = false) {
+    if (findOpen) closeFind();
     const info = await invoke<TabInfo>("open_tab", {
       input: lazy ? "about:blank" : input,
       rect: contentRect(),
@@ -146,6 +174,7 @@
   async function activate(id: number) {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
+    if (findOpen && id !== activeId) closeFind();
     if (extraIds.includes(id) || id !== activeId) {
       extraIds = [];
       ratios = [];
@@ -162,6 +191,12 @@
   }
 
   async function closeTab(id: number) {
+    if (findOpen && id === activeId) closeFind();
+    const closing = tabs.find((t) => t.id === id);
+    if (closing) {
+      closedStack.push(closing.url);
+      if (closedStack.length > 10) closedStack.shift();
+    }
     await invoke("close_tab", { id });
     tabs = tabs.filter((t) => t.id !== id);
     if (extraIds.includes(id)) {
@@ -439,17 +474,6 @@
     if (showBookmarks) await loadBookmarks();
   }
 
-  function onKeydown(event: KeyboardEvent) {
-    if (!(event.ctrlKey || event.metaKey)) return;
-    if (event.shiftKey && event.key.toLowerCase() === "b") {
-      event.preventDefault();
-      toggleBookmarks().catch(console.error);
-    } else if (!event.shiftKey && event.key.toLowerCase() === "y") {
-      event.preventDefault();
-      toggleHistory().catch(console.error);
-    }
-  }
-
   // Keeps the star in sync with the active tab.
   $effect(() => {
     const tab = tabs.find((t) => t.id === activeId);
@@ -474,6 +498,106 @@
     }
     const index = Math.min(session.active ?? 0, tabs.length - 1);
     await activate(tabs[index].id);
+  }
+
+  function focusAddress() {
+    addressInput?.focus();
+    addressInput?.select();
+  }
+
+  async function newTab() {
+    await openTab("about:blank");
+    await tick();
+    focusAddress();
+  }
+
+  async function cycleTab(delta: number) {
+    if (tabs.length < 2) return;
+    const index = tabs.findIndex((t) => t.id === activeId);
+    const next = (index + delta + tabs.length) % tabs.length;
+    await activate(tabs[next].id);
+  }
+
+  async function jumpToTab(position: number) {
+    const tab = tabs[position];
+    if (tab) await activate(tab.id);
+  }
+
+  async function reopenClosed() {
+    const url = closedStack.pop();
+    if (url) await openTab(url);
+  }
+
+  async function closeActive() {
+    if (activeId !== null) await closeTab(activeId);
+  }
+
+  function openFind() {
+    if (activeId === null) return;
+    findOpen = true;
+    findQuery = "";
+    sentQuery = "";
+    findCount = 0;
+    findActive = -1;
+    tick().then(() => findInput?.focus());
+  }
+
+  function closeFind() {
+    findOpen = false;
+    findQuery = "";
+    sentQuery = "";
+    findCount = 0;
+    findActive = -1;
+    clearTimeout(findTimer);
+    if (activeId !== null) invoke("stop_find", { id: activeId }).catch(console.error);
+  }
+
+  // Typing in the find bar starts (or restarts) the search, debounced.
+  function runFind() {
+    if (!findOpen || activeId === null) return;
+    const query = findQuery;
+    clearTimeout(findTimer);
+    if (!query) {
+      sentQuery = "";
+      invoke("stop_find", { id: activeId }).catch(console.error);
+      return;
+    }
+    findTimer = setTimeout(() => {
+      sentQuery = query;
+      invoke("find_in_page", { id: activeId, query, forward: true }).catch(console.error);
+    }, 120);
+  }
+
+  function stepFind(forward: boolean) {
+    if (!findOpen || activeId === null || !findQuery) return;
+    clearTimeout(findTimer);
+    sentQuery = findQuery;
+    invoke("find_in_page", { id: activeId, query: findQuery, forward }).catch(console.error);
+  }
+
+  // Chrome shortcuts. They only fire while the chrome webview has focus:
+  // once a page (child webview) is clicked, keys go to the page instead.
+  function onKeydown(event: KeyboardEvent) {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    let handled = true;
+    if (event.shiftKey && key === "t") void reopenClosed();
+    else if (event.shiftKey && key === "b") void toggleBookmarks().catch(console.error);
+    else if (event.shiftKey && key === "tab") void cycleTab(-1);
+    else if (key === "tab") void cycleTab(1);
+    else if (key === "t") void newTab();
+    else if (key === "w") void closeActive();
+    else if (key === "l") focusAddress();
+    else if (key === "y") void toggleHistory().catch(console.error);
+    else if (key === "f") {
+      if (findOpen) findInput?.focus();
+      else openFind();
+    } else if (/^[1-9]$/.test(key)) void jumpToTab(Number(key) - 1);
+    else handled = false;
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   }
 
   onMount(() => {
@@ -505,6 +629,22 @@
     const stopAdUpdates = listen<number>("ad-blocked", () => {
       blocked += 1;
     });
+    // target=_blank / window.open from a page: the engine denied the OS
+    // window, the chrome opens a tab instead.
+    const stopNewWindows = listen<NewWindowRequest>("new-window", (event) => {
+      openTab(event.payload.url).catch(console.error);
+    });
+    const stopFindResults = listen<FindResult>("find-result", (event) => {
+      if (!findOpen || event.payload.tab !== activeId) return;
+      findCount = event.payload.count;
+      findActive = event.payload.active;
+    });
+    const stopDownloads = listen<DownloadEntry>("download-updated", (event) => {
+      const item = event.payload;
+      const index = downloads.findIndex((entry) => entry.id === item.id);
+      if (index >= 0) downloads[index] = item;
+      else downloads = [item, ...downloads];
+    });
 
     return () => {
       observer.disconnect();
@@ -512,6 +652,9 @@
       window.removeEventListener("keydown", onKeydown);
       stopTabUpdates.then((unlisten) => unlisten());
       stopAdUpdates.then((unlisten) => unlisten());
+      stopNewWindows.then((unlisten) => unlisten());
+      stopFindResults.then((unlisten) => unlisten());
+      stopDownloads.then((unlisten) => unlisten());
     };
   });
 </script>
@@ -561,6 +704,7 @@
         <div class="address-wrap">
           <input
             id="address"
+            bind:this={addressInput}
             value={address}
             placeholder="Address or search"
             spellcheck="false"
@@ -618,7 +762,38 @@
         >{currentBookmarked ? "★" : "☆"}</button>
         <button id="history-toggle" type="button" onclick={toggleHistory} title="History (Ctrl+Y)">History</button>
         <button id="bookmarks-toggle" type="button" onclick={toggleBookmarks} title="Bookmarks (Ctrl+Shift+B)">Bookmarks</button>
+        <button id="downloads-toggle" type="button" onclick={() => (showDownloads = !showDownloads)} title="Downloads">
+          Downloads{downloads.length > 0 ? ` (${downloads.length})` : ""}
+        </button>
       </form>
+
+      {#if findOpen}
+        <div class="find">
+          <input
+            id="find-input"
+            bind:this={findInput}
+            bind:value={findQuery}
+            placeholder="Find in page"
+            spellcheck="false"
+            oninput={runFind}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                stepFind(!e.shiftKey);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                closeFind();
+              }
+            }}
+          />
+          <span id="find-count" class="count">
+            {#if findQuery && findCount === 0}0{:else if findCount > 0}{findActive > 0 ? `${findActive}/${findCount}` : findCount}{/if}
+          </span>
+          <button type="button" onclick={() => stepFind(false)} title="Previous match" disabled={!findQuery}>↑</button>
+          <button type="button" onclick={() => stepFind(true)} title="Next match" disabled={!findQuery}>↓</button>
+          <button type="button" onclick={closeFind} title="Close find">×</button>
+        </div>
+      {/if}
 
       <div class="status">
         <span id="blocked">Ads blocked: {blocked}</span>
@@ -719,6 +894,20 @@
             </div>
           {:else}
             <p>No extension in the Extensions folder.</p>
+          {/each}
+        </section>
+      {/if}
+
+      {#if showDownloads}
+        <section class="downloads">
+          {#each downloads as item (item.id)}
+            <div class="download" data-id={item.id}>
+              <span class="file" title={item.url}>{item.file || item.url}</span>
+              <span class="state">{item.state}</span>
+              <span class="path" title={item.path}>{item.path}</span>
+            </div>
+          {:else}
+            <p>No download yet.</p>
           {/each}
         </section>
       {/if}
@@ -1110,6 +1299,86 @@
   .muted {
     padding: 6px 8px;
     color: #77777f;
+  }
+
+  .find {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: #161619;
+    border-bottom: 1px solid #2a2a30;
+  }
+
+  .find input {
+    flex: 1;
+    padding: 6px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 8px;
+    background: #101014;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .find input:focus {
+    border-color: #5b8def;
+  }
+
+  .find .count {
+    min-width: 48px;
+    text-align: right;
+    font-size: 12px;
+    color: #8a8a93;
+  }
+
+  .find button {
+    padding: 4px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #26262c;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .find button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .downloads {
+    padding: 8px 10px;
+    background: #101014;
+    border-bottom: 1px solid #2a2a30;
+    font-size: 13px;
+  }
+
+  .download {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+  }
+
+  .download .file {
+    flex: 0 1 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .download .state {
+    flex: 0 0 70px;
+    color: #8a8a93;
+  }
+
+  .download .path {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #77777f;
+    font-size: 12px;
   }
 
   .content {

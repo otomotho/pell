@@ -154,6 +154,28 @@ async fn hide_selector(tabs: State<'_, Tabs>, id: u32, selector: String) -> Resu
 }
 
 #[tauri::command]
+async fn find_in_page(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    id: u32,
+    query: String,
+    forward: bool,
+) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .find(&app, id, &query, forward)
+}
+
+#[tauri::command]
+async fn stop_find(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .stop_find(id)
+}
+
+#[tauri::command]
 async fn suspend_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
     tabs.0
         .lock()
@@ -298,6 +320,9 @@ pub fn run() {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Search")
                 .inner_size(1280.0, 800.0)
+                // The chrome owns its shortcuts (Ctrl+F opens our find bar,
+                // not WebView2's); content tabs keep the defaults.
+                .browser_accelerator_keys(false)
                 .browser_extensions_enabled(true)
                 .extensions_path(&extensions)
                 .build()?;
@@ -317,6 +342,8 @@ pub fn run() {
             apply_layout,
             tab_layout,
             hide_selector,
+            find_in_page,
+            stop_find,
             suspend_tab,
             resume_tab,
             blocked_count,

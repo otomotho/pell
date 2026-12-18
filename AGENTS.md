@@ -38,10 +38,10 @@ pnpm test:smoke       # CDP end-to-end test, see below
 - `src-tauri/src/lib.rs` - commands bridging the chrome and the engine
   (`open_tab`, `close_tab`, `navigate_tab`, `back_tab`, `forward_tab`,
   `reload_tab`, `activate_tab`, `set_bounds`, `apply_layout`, `tab_layout`,
-  `hide_selector`, `suspend_tab`, `resume_tab`, `blocked_count`,
-  `extension_entries`, `load_session`, `save_session`, `record_visit`,
-  `search_history`, `list_history`, `clear_history`, `list_bookmarks`,
-  `toggle_bookmark`, `is_bookmarked`).
+  `hide_selector`, `find_in_page`, `stop_find`, `suspend_tab`, `resume_tab`,
+  `blocked_count`, `extension_entries`, `load_session`, `save_session`,
+  `record_visit`, `search_history`, `list_history`, `clear_history`,
+  `list_bookmarks`, `toggle_bookmark`, `is_bookmarked`).
 - The chrome decides what is visible: one page, or up to four side by side in
   split view (draggable dividers), sent to the engine as a layout
   (`apply_layout`). Tabs show at the top or in a side panel; both use the
@@ -64,6 +64,32 @@ pnpm test:smoke       # CDP end-to-end test, see below
 - Never embed a second Chromium: the content runs on the system WebView2.
 - Page-load callbacks run on the main thread: never call `emit`/`eval`/`navigate`
   from them directly, defer to `tauri::async_runtime::spawn`.
+
+## Chrome shortcuts, find, downloads
+
+- Shortcuts are handled by the chrome UI (keydown in `src/routes/+page.svelte`):
+  Ctrl+T new tab, Ctrl+W close, Ctrl+L address field, Ctrl+F find bar,
+  Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+Shift+T reopen the last closed tab
+  (a 10-entry stack of URLs), Ctrl+1..9 jump to tab N.
+  **They only work while the chrome has focus.** A click inside a page focuses
+  its child webview, and keys then go to the page, not the chrome; click the
+  tab strip or address bar to get them back. The chrome webview is built with
+  `browser_accelerator_keys(false)` so WebView2's own Ctrl+F does not compete;
+  content tabs keep the default browser shortcuts.
+- New windows (`target=_blank`, `window.open`) are denied at the engine
+  (`WebviewBuilder::on_new_window` returns `Deny`) and re-opened by the chrome
+  as a tab through the `new-window` event. The opener relationship is lost, so
+  popups that write into the opened window (OAuth popups) do not work.
+- Find uses WebView2's current `ICoreWebView2Find` API (`ICoreWebView2_28::Find`,
+  reached through `with_webview` in `engine.rs`); the old
+  `Find`/`FindNext`/`StopFind` is no longer in the webview2-com bindings. The
+  match count and 1-based active index come from `MatchCountChanged` /
+  `ActiveMatchIndexChanged` and are emitted as `find-result`. This needs
+  WebView2 runtime 1.0.3405+; older runtimes get an error back.
+- Downloads are wired through `WebviewBuilder::on_download` (`download-updated`
+  events). wry marks the download as handled with WebView2's default
+  destination, so files save silently to the user's Downloads folder (no save
+  dialog) and the chrome's Downloads panel is an in-memory list only.
 
 ## Bitwarden (and other Chrome extensions)
 

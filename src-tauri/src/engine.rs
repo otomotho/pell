@@ -5,9 +5,10 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
-use tauri::webview::PageLoadEvent;
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl,
 };
@@ -54,6 +55,36 @@ pub struct TabLayout {
     pub suspended: bool,
 }
 
+/// A `target=_blank` link or `window.open` call: the chrome opens it as a tab.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct NewWindowRequest {
+    pub tab: TabId,
+    pub url: String,
+}
+
+/// One download, as the chrome lists it.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct DownloadInfo {
+    pub id: u32,
+    pub tab: TabId,
+    pub url: String,
+    /// Suggested file name, taken from the destination path.
+    pub file: String,
+    /// Where the file is (or was) written.
+    pub path: String,
+    /// "started", "finished" or "failed".
+    pub state: &'static str,
+}
+
+/// Where a tab's find session stands, emitted back to the chrome.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct FindResult {
+    pub tab: TabId,
+    pub count: i32,
+    /// 1-based index of the active match, -1 when there is none.
+    pub active: i32,
+}
+
 /// What the app needs from a web engine. One implementation today
 /// ([`TauriEngine`]); the point is that tabs never talk to Tauri directly.
 pub trait ContentEngine: Send + Sync {
@@ -66,6 +97,11 @@ pub trait ContentEngine: Send + Sync {
     fn set_bounds(&mut self, id: TabId, rect: Rect) -> Result<(), String>;
     fn activate(&mut self, id: TabId, rect: Rect) -> Result<(), String>;
     fn hide_selector(&mut self, id: TabId, selector: &str) -> Result<(), String>;
+    /// Starts a find session for `query`, or moves to the next/previous match
+    /// when the query did not change.
+    fn find(&mut self, app: &AppHandle, id: TabId, query: &str, forward: bool)
+    -> Result<(), String>;
+    fn stop_find(&mut self, id: TabId) -> Result<(), String>;
     fn suspend(&mut self, id: TabId) -> Result<(), String>;
     fn resume(&mut self, id: TabId) -> Result<(), String>;
     /// Shows exactly the pages given (split view), hides the rest.
@@ -78,6 +114,8 @@ struct Tab {
     rect: Rect,
     suspended: bool,
     visible: bool,
+    /// The term of the running find session, if any.
+    find_term: Option<String>,
 }
 
 /// The navigation a toolbar button asks for.
@@ -92,9 +130,21 @@ enum HistoryAction {
 /// Kept apart from the tab map so page-load callbacks never take its lock.
 type Hidden = std::sync::Arc<Mutex<HashMap<TabId, Vec<String>>>>;
 
+/// Find event handler tokens per tab, so a new search can unregister the old ones.
+type FindTokens = Arc<Mutex<HashMap<TabId, (i64, i64)>>>;
+
+/// Download bookkeeping shared with the per-tab download handler.
+#[derive(Default)]
+struct Downloads {
+    next_id: AtomicU32,
+    by_url: Mutex<HashMap<String, u32>>,
+}
+
 pub struct TauriEngine {
     tabs: HashMap<TabId, Tab>,
     hidden: Hidden,
+    find_tokens: FindTokens,
+    downloads: Arc<Downloads>,
     active: Option<TabId>,
     next_id: TabId,
     extensions: PathBuf,
@@ -106,6 +156,8 @@ impl TauriEngine {
         Self {
             tabs: HashMap::new(),
             hidden: Hidden::default(),
+            find_tokens: FindTokens::default(),
+            downloads: Arc::new(Downloads::default()),
             active: None,
             next_id: 1,
             extensions,
@@ -210,9 +262,79 @@ impl ContentEngine for TauriEngine {
         } else {
             url.clone()
         };
+        let new_window_app = app.clone();
+        let download_app = app.clone();
+        let downloads = self.downloads.clone();
         let builder = WebviewBuilder::new(&label, WebviewUrl::External(initial))
             .browser_extensions_enabled(true)
             .extensions_path(&self.extensions)
+            // target=_blank and window.open: deny the OS window, let the
+            // chrome open a tab instead. Runs on the main thread, so the
+            // event is emitted from the async runtime.
+            .on_new_window(move |url, _features| {
+                let app = new_window_app.clone();
+                let url = url.to_string();
+                tauri::async_runtime::spawn(async move {
+                    let _ = app.emit("new-window", NewWindowRequest { tab: id, url });
+                });
+                NewWindowResponse::Deny
+            })
+            // Downloads keep WebView2's default destination (the user's
+            // Downloads folder) and are reported to the chrome's list.
+            .on_download(move |_webview, event| {
+                let info = match event {
+                    DownloadEvent::Requested { url, destination } => {
+                        let url = url.to_string();
+                        let download_id = downloads.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+                        if let Ok(mut map) = downloads.by_url.lock() {
+                            map.insert(url.clone(), download_id);
+                        }
+                        Some(DownloadInfo {
+                            id: download_id,
+                            tab: id,
+                            url,
+                            file: destination
+                                .file_name()
+                                .map(|name| name.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                            path: destination.display().to_string(),
+                            state: "started",
+                        })
+                    }
+                    DownloadEvent::Finished { url, path, success } => {
+                        let url = url.to_string();
+                        let download_id = downloads
+                            .by_url
+                            .lock()
+                            .ok()
+                            .and_then(|mut map| map.remove(&url))
+                            .unwrap_or(0);
+                        Some(DownloadInfo {
+                            id: download_id,
+                            tab: id,
+                            url,
+                            file: path
+                                .as_ref()
+                                .and_then(|path| path.file_name())
+                                .map(|name| name.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                            path: path
+                                .map(|path| path.display().to_string())
+                                .unwrap_or_default(),
+                            state: if success { "finished" } else { "failed" },
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(info) = info {
+                    let app = download_app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = app.emit("download-updated", info);
+                    });
+                }
+                // true: let the download start.
+                true
+            })
             .on_page_load(move |webview, payload| {
                 // Page-load callbacks run on the main thread, and emitting or
                 // evaluating dispatches back to it: doing that here would
@@ -271,6 +393,7 @@ impl ContentEngine for TauriEngine {
                 rect,
                 suspended: false,
                 visible: true,
+                find_term: None,
             },
         );
 
@@ -288,6 +411,9 @@ impl ContentEngine for TauriEngine {
             self.active = None;
         }
         if let Ok(mut map) = self.hidden.lock() {
+            map.remove(&id);
+        }
+        if let Ok(mut map) = self.find_tokens.lock() {
             map.remove(&id);
         }
         tab.webview.close().map_err(|e| e.to_string())
@@ -413,6 +539,37 @@ impl ContentEngine for TauriEngine {
             .map_err(|e| e.to_string())
     }
 
+    fn find(&mut self, app: &AppHandle, id: TabId, query: &str, forward: bool) -> Result<(), String> {
+        if query.is_empty() {
+            return self.stop_find(id);
+        }
+        let tokens = self.find_tokens.clone();
+        let tab = self.tabs.get_mut(&id).ok_or("no such tab")?;
+        let new_term = tab.find_term.as_deref() != Some(query);
+        #[cfg(windows)]
+        {
+            find_in_webview(&tab.webview, app, id, query, forward, new_term, tokens)?;
+            tab.find_term = Some(query.to_string());
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (tab, app, forward, new_term, tokens);
+            Err("find is not implemented on this platform yet".into())
+        }
+    }
+
+    fn stop_find(&mut self, id: TabId) -> Result<(), String> {
+        let tab = self.tabs.get_mut(&id).ok_or("no such tab")?;
+        tab.find_term = None;
+        let tokens = self.find_tokens.clone();
+        #[cfg(windows)]
+        stop_find_in_webview(&tab.webview, id, &tokens)?;
+        #[cfg(not(windows))]
+        let _ = (tab, tokens);
+        Ok(())
+    }
+
     fn suspend(&mut self, id: TabId) -> Result<(), String> {
         let tab = self.tabs.get_mut(&id).ok_or("no such tab")?;
         #[cfg(windows)]
@@ -489,4 +646,168 @@ fn resume_webview(webview: &Webview) -> Result<(), String> {
     #[cfg(not(windows))]
     let _ = webview;
     Ok(())
+}
+
+/// Starts or advances a find session in a tab through WebView2.
+///
+/// The old `ICoreWebView2::Find`/`FindNext`/`StopFind` API is no longer in the
+/// webview2-com bindings, so this uses the current `ICoreWebView2Find`
+/// (`ICoreWebView2_28::Find`): `Start` for a new term, `FindNext`/`FindPrevious`
+/// afterwards. Counts come from `MatchCountChanged`/`ActiveMatchIndexChanged`
+/// and are emitted as `find-result` (active is 1-based, -1 when none).
+#[cfg(windows)]
+fn find_in_webview(
+    webview: &Webview,
+    app: &AppHandle,
+    id: TabId,
+    query: &str,
+    forward: bool,
+    new_term: bool,
+    tokens: FindTokens,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_2, ICoreWebView2_28, ICoreWebView2Environment15,
+    };
+    use webview2_com::{
+        FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
+        FindStartCompletedHandler,
+    };
+    use windows_core::HSTRING;
+
+    let app = app.clone();
+    let query = query.to_string();
+    let failure: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let failure_in = failure.clone();
+
+    webview
+        .with_webview(move |wv| unsafe {
+            let controller = wv.controller();
+            let Ok(core) = controller.CoreWebView2() else {
+                *failure_in.lock().unwrap() = Some("the page is not ready".into());
+                return;
+            };
+            let Ok(find) = core.cast::<ICoreWebView2_28>().and_then(|core| core.Find()) else {
+                *failure_in.lock().unwrap() = Some("this WebView2 runtime has no find API".into());
+                return;
+            };
+            if !new_term {
+                let _ = if forward {
+                    find.FindNext()
+                } else {
+                    find.FindPrevious()
+                };
+                return;
+            }
+            // A new term: drop the previous session's handlers, start over.
+            if let Some((count_token, active_token)) =
+                tokens.lock().ok().and_then(|mut map| map.remove(&id))
+            {
+                let _ = find.remove_MatchCountChanged(count_token);
+                let _ = find.remove_ActiveMatchIndexChanged(active_token);
+            }
+            let Ok(environment) = core
+                .cast::<ICoreWebView2_2>()
+                .and_then(|core| core.Environment())
+            else {
+                *failure_in.lock().unwrap() = Some("no WebView2 environment".into());
+                return;
+            };
+            let Ok(environment) = environment.cast::<ICoreWebView2Environment15>() else {
+                *failure_in.lock().unwrap() =
+                    Some("this WebView2 runtime has no find options".into());
+                return;
+            };
+            let Ok(options) = environment.CreateFindOptions() else {
+                *failure_in.lock().unwrap() = Some("could not create find options".into());
+                return;
+            };
+            let _ = options.SetFindTerm(&HSTRING::from(query.as_str()));
+            let _ = options.SetShouldHighlightAllMatches(true);
+            let _ = options.SetSuppressDefaultFindDialog(true);
+
+            let mut count_token = 0i64;
+            let mut active_token = 0i64;
+            let app_count = app.clone();
+            let _ = find.add_MatchCountChanged(
+                &FindMatchCountChangedEventHandler::create(Box::new(move |find, _| {
+                    if let Some(find) = find {
+                        emit_find(&app_count, id, &find);
+                    }
+                    Ok(())
+                })),
+                &mut count_token,
+            );
+            let app_active = app.clone();
+            let _ = find.add_ActiveMatchIndexChanged(
+                &FindActiveMatchIndexChangedEventHandler::create(Box::new(move |find, _| {
+                    if let Some(find) = find {
+                        emit_find(&app_active, id, &find);
+                    }
+                    Ok(())
+                })),
+                &mut active_token,
+            );
+            if let Ok(mut map) = tokens.lock() {
+                map.insert(id, (count_token, active_token));
+            }
+
+            let find_for_start = find.clone();
+            let app_start = app.clone();
+            let handler = FindStartCompletedHandler::create(Box::new(move |result| {
+                if result.is_ok() {
+                    emit_find(&app_start, id, &find_for_start);
+                }
+                Ok(())
+            }));
+            if find.Start(&options, &handler).is_err() {
+                *failure_in.lock().unwrap() = Some("could not start the find session".into());
+            }
+        })
+        .map_err(|e| e.to_string())?;
+
+    if let Some(message) = failure.lock().ok().and_then(|mut failure| failure.take()) {
+        return Err(message);
+    }
+    Ok(())
+}
+
+/// Reads a find session's match count and emits it to the chrome.
+#[cfg(windows)]
+fn emit_find(app: &AppHandle, id: TabId, find: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Find) {
+    let mut count = 0;
+    let mut active = -1;
+    unsafe {
+        let _ = find.MatchCount(&mut count);
+        let _ = find.ActiveMatchIndex(&mut active);
+    }
+    let app = app.clone();
+    // Event handlers run on the main thread: emit from the async runtime.
+    tauri::async_runtime::spawn(async move {
+        let _ = app.emit("find-result", FindResult { tab: id, count, active });
+    });
+}
+
+/// Stops a tab's find session and unregisters its event handlers.
+#[cfg(windows)]
+fn stop_find_in_webview(webview: &Webview, id: TabId, tokens: &FindTokens) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_28;
+
+    let tokens = tokens.clone();
+    webview
+        .with_webview(move |wv| unsafe {
+            let Ok(core) = wv.controller().CoreWebView2() else {
+                return;
+            };
+            let Ok(find) = core.cast::<ICoreWebView2_28>().and_then(|core| core.Find()) else {
+                return;
+            };
+            if let Some((count_token, active_token)) =
+                tokens.lock().ok().and_then(|mut map| map.remove(&id))
+            {
+                let _ = find.remove_MatchCountChanged(count_token);
+                let _ = find.remove_ActiveMatchIndexChanged(active_token);
+            }
+            let _ = find.Stop();
+        })
+        .map_err(|e| e.to_string())
 }
