@@ -33,7 +33,9 @@ async function until(check, what, timeout = 30000) {
 
 try {
   const chrome = await until(() => pages().find((p) => p.url() === CHROME_URL), "the chrome UI");
-  await chrome.click("#extensions-toggle");
+  if ((await chrome.locator(".extensions").count()) === 0) {
+    await chrome.click("#extensions-toggle");
+  }
   const row = await until(
     () => chrome.locator(".extension", { hasText: "Bitwarden Password Manager" }).first(),
     "Bitwarden in the extension list",
