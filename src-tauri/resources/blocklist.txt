@@ -1,0 +1,23 @@
+# Hosts (and their subdomains) whose requests are refused.
+# One per line, '#' starts a comment. Replace with an EasyList-derived
+# list later; the matching code does not change.
+doubleclick.net
+googlesyndication.com
+googleadservices.com
+adservice.google.com
+ads.tiktok.com
+ads.linkedin.com
+ads.twitter.com
+amazon-adsystem.com
+criteo.com
+criteo.net
+taboola.com
+outbrain.com
+scorecardresearch.com
+hotjar.com
+mixpanel.com
+segment.io
+fullstory.com
+clarity.ms
+facebook.net
+connect.facebook.net

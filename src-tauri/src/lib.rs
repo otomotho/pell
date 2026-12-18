@@ -1,0 +1,243 @@
+//! Search for Windows: a thin chrome (Svelte) over child webviews.
+//!
+//! The commands here are the only bridge between the two: the chrome asks
+//! for tabs, bounds and page actions; the engine does the rest.
+
+mod blocker;
+mod com;
+mod engine;
+mod extensions;
+
+use std::path::PathBuf;
+
+use engine::{ContentEngine, LayoutEntry, Rect, TabInfo, TabLayout, Tabs};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+
+/// What comes back at launch: the tabs that were open and the one in front.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Session {
+    pub tabs: Vec<String>,
+    pub active: Option<usize>,
+}
+
+fn app_data(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+fn extensions_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app_data(app)?.join("Extensions"))
+}
+
+fn session_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app_data(app)?.join("session.json"))
+}
+
+#[tauri::command]
+async fn load_session(app: AppHandle) -> Result<Option<Session>, String> {
+    match std::fs::read_to_string(session_path(&app)?) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| e.to_string()),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn save_session(app: AppHandle, session: Session) -> Result<(), String> {
+    let path = session_path(&app)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // Write then rename, so a crash never leaves a truncated session.
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(&session).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_tab(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    input: String,
+    rect: Rect,
+) -> Result<TabInfo, String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .open(&app, &input, rect)
+}
+
+#[tauri::command]
+async fn close_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .close(id)
+}
+
+#[tauri::command]
+async fn navigate_tab(tabs: State<'_, Tabs>, id: u32, input: String) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .navigate(id, &input)
+}
+
+#[tauri::command]
+async fn back_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .back(id)
+}
+
+#[tauri::command]
+async fn forward_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .forward(id)
+}
+
+#[tauri::command]
+async fn reload_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .reload(id)
+}
+
+#[tauri::command]
+async fn activate_tab(tabs: State<'_, Tabs>, id: u32, rect: Rect) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .activate(id, rect)
+}
+
+#[tauri::command]
+async fn set_bounds(tabs: State<'_, Tabs>, id: u32, rect: Rect) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .set_bounds(id, rect)
+}
+
+#[tauri::command]
+async fn apply_layout(tabs: State<'_, Tabs>, entries: Vec<LayoutEntry>) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .apply_layout(&entries)
+}
+
+#[tauri::command]
+async fn tab_layout(tabs: State<'_, Tabs>) -> Result<Vec<TabLayout>, String> {
+    Ok(tabs
+        .0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .layout())
+}
+
+#[tauri::command]
+async fn hide_selector(tabs: State<'_, Tabs>, id: u32, selector: String) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .hide_selector(id, &selector)
+}
+
+#[tauri::command]
+async fn suspend_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .suspend(id)
+}
+
+#[tauri::command]
+async fn resume_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .resume(id)
+}
+
+#[tauri::command]
+async fn blocked_count(tabs: State<'_, Tabs>) -> Result<u32, String> {
+    Ok(tabs
+        .0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .blocked())
+}
+
+#[tauri::command]
+async fn extension_entries(app: AppHandle) -> Result<Vec<extensions::ExtensionEntry>, String> {
+    let root = extensions_dir(&app)?;
+    let main = app.get_webview("main").ok_or("no main webview")?;
+    let installed = extensions::installed(&main).unwrap_or_default();
+    Ok(extensions::folders(&root)
+        .into_iter()
+        .filter_map(|folder| {
+            let folder_name = folder.file_name()?.to_string_lossy().to_string();
+            let name = extensions::manifest_name(&folder).unwrap_or_else(|| folder_name.clone());
+            let raw = extensions::manifest_raw_name(&folder).unwrap_or_default();
+            let id = installed
+                .iter()
+                .find(|ext| ext.name == name || ext.name == raw)
+                .map(|ext| ext.id.clone());
+            Some(extensions::ExtensionEntry {
+                folder: folder_name,
+                name,
+                id,
+                popup: extensions::popup_page(&folder),
+            })
+        })
+        .collect())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let extensions = extensions_dir(app.handle())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            std::fs::create_dir_all(&extensions)?;
+            app.manage(Tabs::new(extensions.clone()));
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Search")
+                .inner_size(1280.0, 800.0)
+                .browser_extensions_enabled(true)
+                .extensions_path(&extensions)
+                .build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_session,
+            save_session,
+            open_tab,
+            close_tab,
+            navigate_tab,
+            back_tab,
+            forward_tab,
+            reload_tab,
+            activate_tab,
+            set_bounds,
+            apply_layout,
+            tab_layout,
+            hide_selector,
+            suspend_tab,
+            resume_tab,
+            blocked_count,
+            extension_entries
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
