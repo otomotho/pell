@@ -30,6 +30,10 @@ pnpm test:smoke       # CDP end-to-end test, see below
 - `src-tauri/src/extensions.rs` - extensions are unpacked Chrome extensions under
   `%APPDATA%\app.search.windows\Extensions\<name>`; wry loads every subfolder at startup
   (WebView2 `AddBrowserExtension`), and the profile gives each one its real id.
+  Installing from the Chrome Web Store downloads the CRX over WinHTTP, checks the
+  `Cr24` magic, that the header's `crx_id` and public key belong to the requested id,
+  then unpacks the zip into `Extensions\<id>`. The CRX signatures are **not**
+  verified: the header check catches the wrong extension, not a tampered payload.
 - `src-tauri/src/com.rs` - helpers for WebView2 COM string out-parameters.
 - `src-tauri/src/storage.rs` - history and bookmarks, kept in memory and
   saved as JSON. History is capped at 5000 entries (newest first), a repeat
@@ -39,9 +43,10 @@ pnpm test:smoke       # CDP end-to-end test, see below
   (`open_tab`, `close_tab`, `navigate_tab`, `back_tab`, `forward_tab`,
   `reload_tab`, `activate_tab`, `set_bounds`, `apply_layout`, `tab_layout`,
   `hide_selector`, `find_in_page`, `stop_find`, `suspend_tab`, `resume_tab`,
-  `blocked_count`, `extension_entries`, `load_session`, `save_session`,
-  `record_visit`, `search_history`, `list_history`, `clear_history`,
-  `list_bookmarks`, `toggle_bookmark`, `is_bookmarked`).
+  `blocked_count`, `extension_entries`, `install_extension`, `remove_extension`,
+  `restart_app`, `load_session`, `save_session`, `record_visit`,
+  `search_history`, `list_history`, `clear_history`, `list_bookmarks`,
+  `toggle_bookmark`, `is_bookmarked`).
 - The chrome decides what is visible: one page, or up to four side by side in
   split view (draggable dividers), sent to the engine as a layout
   (`apply_layout`). Tabs show at the top or in a side panel; both use the
@@ -93,8 +98,21 @@ pnpm test:smoke       # CDP end-to-end test, see below
 
 ## Bitwarden (and other Chrome extensions)
 
-Download the official Chrome build and unpack it in the Extensions folder,
-then restart the app:
+In the Extensions panel, paste a Chrome Web Store URL
+(`https://chromewebstore.google.com/detail/<slug>/<id>`) or the 32-letter id
+(Bitwarden: `nngceckbapebfimnlniiiahkandclblb`) and press Install, then Restart.
+The CRX comes from Google's official update endpoint. The header is checked
+against the id but the CRX signature is not verified, so only install
+extensions you trust from ids you trust.
+
+Each row also has Folder (reveals it in Explorer) and Remove (deletes the
+folder after a confirm). The popup opens `action.default_popup` as a tab.
+Known limits: extension updates are manual (reinstall the same id: the folder
+is replaced), Bitwarden's native messaging to the desktop app is not wired, and
+an installed extension stays unloaded until the app restarts.
+
+The manual route still works - download the official Chrome build and unpack it
+in the Extensions folder:
 
 ```powershell
 $zip = Join-Path $env:TEMP "bitwarden-chrome.zip"
@@ -103,11 +121,6 @@ $dest = Join-Path $env:APPDATA "app.search.windows\Extensions\bitwarden"
 New-Item -ItemType Directory -Force $dest | Out-Null
 Expand-Archive $zip -DestinationPath $dest -Force
 ```
-
-The extension list in the app shows the loaded name and id; Popup opens the
-extension's `action.default_popup` as a tab. Known limits: extension updates are
-manual, there is no Chrome Web Store install flow, and Bitwarden's native
-messaging to the desktop app is not wired.
 
 ## Smoke tests
 
