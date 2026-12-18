@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
 
   type Tab = { id: number; url: string; title: string; loaded: boolean };
@@ -9,6 +10,7 @@
   type Session = { tabs: string[]; active: number | null };
   type ExtensionEntry = {
     folder: string;
+    path: string;
     name: string;
     id: string | null;
     popup: string | null;
@@ -33,6 +35,9 @@
 
   let showExtensions = $state(false);
   let extensionEntries: ExtensionEntry[] = $state([]);
+  let extensionInput = $state("");
+  let extensionMessage = $state("");
+  let extensionBusy = $state(false);
 
   let hostRect: Rect = $state({ x: 0, y: 0, width: 0, height: 0 });
 
@@ -252,15 +257,63 @@
     if (activeId !== null) await invoke("suspend_tab", { id: activeId });
   }
 
+  async function refreshExtensions() {
+    extensionEntries = await invoke<ExtensionEntry[]>("extension_entries");
+  }
+
   async function toggleExtensions() {
     showExtensions = !showExtensions;
     if (!showExtensions) return;
-    extensionEntries = await invoke<ExtensionEntry[]>("extension_entries");
+    await refreshExtensions();
   }
 
   async function openPopup(entry: ExtensionEntry) {
     if (!entry.id || !entry.popup) return;
     await openTab(`chrome-extension://${entry.id}/${entry.popup}`);
+  }
+
+  async function installExtension(event: Event) {
+    event.preventDefault();
+    const input = extensionInput.trim();
+    if (!input || extensionBusy) return;
+    extensionBusy = true;
+    extensionMessage = "Downloading and unpacking…";
+    try {
+      const id = await invoke<string>("install_extension", { input });
+      extensionMessage = `Installed ${id}. Restart to load it.`;
+      extensionInput = "";
+      await refreshExtensions();
+    } catch (error) {
+      extensionMessage = `Install failed: ${error}`;
+    } finally {
+      extensionBusy = false;
+    }
+  }
+
+  async function removeExtension(entry: ExtensionEntry) {
+    const confirmed = confirm(
+      `Remove "${entry.name}"?\n\nThis deletes ${entry.path} and cannot be undone.`,
+    );
+    if (!confirmed) return;
+    try {
+      await invoke("remove_extension", { folder: entry.folder });
+      extensionMessage = `Removed ${entry.name}. Restart to unload it.`;
+      await refreshExtensions();
+    } catch (error) {
+      extensionMessage = `Remove failed: ${error}`;
+    }
+  }
+
+  async function revealExtension(entry: ExtensionEntry) {
+    try {
+      await revealItemInDir(entry.path);
+    } catch (error) {
+      extensionMessage = `Could not open the folder: ${error}`;
+    }
+  }
+
+  async function restartApp() {
+    await invoke("restart_app");
   }
 
   async function restoreSession() {
@@ -388,21 +441,52 @@
 
       {#if showExtensions}
         <section class="extensions">
+          <form class="install" onsubmit={installExtension}>
+            <input
+              bind:value={extensionInput}
+              placeholder="Chrome Web Store URL or extension id"
+              spellcheck="false"
+            />
+            <button type="submit" disabled={extensionBusy || !extensionInput.trim()}>
+              {extensionBusy ? "Installing…" : "Install"}
+            </button>
+            <button type="button" onclick={restartApp} title="Restart to load installed extensions">
+              Restart
+            </button>
+          </form>
+          <p class="limits">
+            The download comes from Google's official update endpoint and the CRX header is checked
+            against the id. The CRX signature is not verified.
+          </p>
           {#each extensionEntries as entry (entry.folder)}
             <div class="extension">
-              <span>{entry.name}{entry.id ? "" : " (not loaded)"}</span>
-              <button
-                class="popup"
-                data-name={entry.folder}
-                disabled={!entry.id || !entry.popup}
-                onclick={() => openPopup(entry)}
-              >
-                Popup
-              </button>
+              <span class="ext-text">
+                <span>{entry.name}</span>
+                <span class="ext-id">{entry.id ?? "not loaded"}</span>
+              </span>
+              <span class="ext-actions">
+                <button
+                  class="popup"
+                  data-name={entry.folder}
+                  disabled={!entry.id || !entry.popup}
+                  onclick={() => openPopup(entry)}
+                >
+                  Popup
+                </button>
+                <button class="folder" data-name={entry.folder} onclick={() => revealExtension(entry)}>
+                  Folder
+                </button>
+                <button class="remove" data-name={entry.folder} onclick={() => removeExtension(entry)}>
+                  Remove
+                </button>
+              </span>
             </div>
           {:else}
             <p>No extension in the Extensions folder.</p>
           {/each}
+          {#if extensionMessage}
+            <p class="message">{extensionMessage}</p>
+          {/if}
         </section>
       {/if}
 
@@ -600,6 +684,75 @@
     background: #26262c;
     color: inherit;
     cursor: pointer;
+  }
+
+  .extension button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .install {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+
+  .install input {
+    flex: 1;
+    padding: 5px 8px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #1b1b1f;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .install input:focus {
+    border-color: #5b8def;
+  }
+
+  .install button {
+    padding: 3px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #26262c;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .install button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .ext-text {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ext-id {
+    overflow: hidden;
+    color: #77777f;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ext-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .limits,
+  .message {
+    margin: 4px 0;
+    color: #8a8a93;
+    font-size: 12px;
   }
 
   .content {

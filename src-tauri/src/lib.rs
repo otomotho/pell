@@ -194,12 +194,33 @@ async fn extension_entries(app: AppHandle) -> Result<Vec<extensions::ExtensionEn
                 .map(|ext| ext.id.clone());
             Some(extensions::ExtensionEntry {
                 folder: folder_name,
+                path: folder.to_string_lossy().to_string(),
                 name,
                 id,
                 popup: extensions::popup_page(&folder),
             })
         })
         .collect())
+}
+
+#[tauri::command]
+async fn remove_extension(app: AppHandle, folder: String) -> Result<(), String> {
+    extensions::remove(&extensions_dir(&app)?, &folder)
+}
+
+#[tauri::command]
+async fn install_extension(app: AppHandle, input: String) -> Result<String, String> {
+    let root = extensions_dir(&app)?;
+    // The download and the unzip block, so keep them off the async runtime.
+    tauri::async_runtime::spawn_blocking(move || extensions::install(&root, &input))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Restarts the app so WebView2 loads freshly installed extensions.
+#[tauri::command]
+async fn restart_app(app: AppHandle) {
+    app.restart();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -236,7 +257,10 @@ pub fn run() {
             suspend_tab,
             resume_tab,
             blocked_count,
-            extension_entries
+            extension_entries,
+            install_extension,
+            remove_extension,
+            restart_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
