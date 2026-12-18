@@ -249,6 +249,26 @@ try {
     throw new Error(`session does not list ${FIXTURE}: ${JSON.stringify(saved)}`);
   }
   console.log("PASS: the session is saved");
+
+  // Idle background tabs unload, and a click brings them back.
+  const previousSleep = await chrome.locator("#sleep-after").inputValue();
+  await chrome.selectOption("#sleep-after", "10");
+  await until(
+    async () => (await chrome.locator(".tab.sleeping").count()) > 0,
+    "an idle tab to sleep",
+    60000,
+  );
+  // Stop the policy so no other tab sleeps while we watch this one wake.
+  await chrome.selectOption("#sleep-after", "0");
+  const sleepingBefore = await chrome.locator(".tab.sleeping").count();
+  await chrome.locator(".tab.sleeping").first().click();
+  await until(
+    async () => (await chrome.locator(".tab.sleeping").count()) === sleepingBefore - 1,
+    "the sleeping tab to wake",
+    30000,
+  );
+  await chrome.selectOption("#sleep-after", previousSleep);
+  console.log("PASS: idle tabs sleep and wake on click");
 } finally {
   await browser.close();
 }

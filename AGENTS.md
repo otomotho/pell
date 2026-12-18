@@ -60,6 +60,18 @@ pnpm test:smoke       # CDP end-to-end test, see below
   Bookmarks button; the address field autocompletes from history.
 - `static/fixture.html` - a page the smoke test loads, no network needed.
 
+## Sleeping tabs
+
+- `discard` in `engine.rs` closes a tab's webview and forgets it; the chrome keeps the tab entry
+  (URL, title) and reopens it on click. This is where the memory wins come from: a discarded tab
+  costs nothing.
+- The chrome owns the policy: background tabs idle longer than `Sleep after` (10 s / 1 min / 10 min /
+  never, kept in localStorage) are discarded every 15 s. Visible tabs never sleep.
+- Never discard the last visible tab: WebView2 refuses to create a new child webview once none is
+  left (`0x8007139F`), which strands the browser. The visible tab always stays alive.
+- `TrySuspend` (the Sleep button) keeps the page's state but does not release measurable memory;
+  discard is what frees it.
+
 ## Invariants
 
 - The chrome never touches a web engine directly; everything goes through

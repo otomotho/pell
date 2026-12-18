@@ -154,7 +154,8 @@
 
   async function applyLayout() {
     if (activeId === null) return;
-    await invoke("apply_layout", { entries: model.panes });
+    const entries = model.panes.filter((pane) => !tabs.find((t) => t.id === pane.id)?.discarded);
+    await invoke("apply_layout", { entries });
   }
 
   function syncBounds() {
