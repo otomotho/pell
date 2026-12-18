@@ -1,0 +1,60 @@
+name: Release
+
+# Push a tag such as v0.1.0 (it must match the version in
+# src-tauri/tauri.conf.json) to build the NSIS + MSI installers, sign the
+# updater artifacts and draft a GitHub release with latest.json.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build installers and draft release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build, sign and draft the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Search ${{ github.ref_name }}"
+          releaseBody: "Windows installers and updater artifacts for Search ${{ github.ref_name }}."
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          # Enables createUpdaterArtifacts for this build only, so a local
+          # `pnpm tauri build` does not need the signing key.
+          args: --config src-tauri/tauri.release.conf.json

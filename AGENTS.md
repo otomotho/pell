@@ -85,6 +85,27 @@ The test connects over CDP to the running app, drives the real chrome UI,
 and asserts on the content pages. `tests/install-fixtures.ps1` copies the
 fixture extension into place; restart the app after installing one.
 
+It needs an interactive desktop session, so it runs manually, never in CI.
+
+## Packaging, CI and updater
+
+- Product name is `Search`, identifier `app.search.windows`. Bundles: NSIS
+  (per-user, updater path) and MSI (manual deployment), see `src-tauri/tauri.conf.json`.
+- `src-tauri/tauri.release.conf.json` turns on `createUpdaterArtifacts`; it is
+  merged by the release workflow (`tauri build --config ...`) so local builds
+  need no signing key.
+- `.github/workflows/ci.yml`: `pnpm install --frozen-lockfile`, `pnpm check`,
+  `pnpm build`, `cargo check` on windows-latest. `.github/workflows/release.yml`:
+  on `v*` tags, `tauri-action` builds and signs the installers and drafts a
+  GitHub release with `latest.json`. CI pins pnpm 10 (the lockfile is v9,
+  compatible with newer pnpm).
+- Updater: `tauri-plugin-updater` + `tauri-plugin-process` (relaunch), wired in
+  `lib.rs`, permissions in `capabilities/default.json`, UI in
+  `src/routes/+page.svelte`. The endpoint and public key in
+  `plugins.updater` are placeholders until real keys are generated. Key
+  generation, secrets and hosting are documented in `README.md`.
+- The tag version must match `src-tauri/tauri.conf.json`.
+
 ## Playbook
 
 Rules and conventions come from `D:\1-Projets\context-engineering`

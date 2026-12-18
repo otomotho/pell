@@ -1,6 +1,8 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { relaunch } from "@tauri-apps/plugin-process";
+  import { check, type Update } from "@tauri-apps/plugin-updater";
   import { onMount } from "svelte";
 
   type Tab = { id: number; url: string; title: string; loaded: boolean };
@@ -33,6 +35,10 @@
 
   let showExtensions = $state(false);
   let extensionEntries: ExtensionEntry[] = $state([]);
+
+  let updateChecking = $state(false);
+  let updateMessage = $state("");
+  let pendingUpdate: Update | null = $state.raw(null);
 
   let hostRect: Rect = $state({ x: 0, y: 0, width: 0, height: 0 });
 
@@ -263,6 +269,44 @@
     await openTab(`chrome-extension://${entry.id}/${entry.popup}`);
   }
 
+  /// Ask the updater endpoint (see tauri.conf.json) for a newer release.
+  async function checkUpdates() {
+    if (updateChecking) return;
+    updateChecking = true;
+    updateMessage = "Checking for updates…";
+    try {
+      const update = await check();
+      if (update) {
+        pendingUpdate = update;
+        updateMessage = `Update ${update.version} available.`;
+      } else {
+        pendingUpdate = null;
+        updateMessage = "Search is up to date.";
+      }
+    } catch (error) {
+      pendingUpdate = null;
+      updateMessage = `Update check failed: ${error}`;
+    } finally {
+      updateChecking = false;
+    }
+  }
+
+  /// Download and install the pending update, then restart into it.
+  async function installUpdate() {
+    const update = pendingUpdate;
+    if (!update || updateChecking) return;
+    updateChecking = true;
+    updateMessage = `Downloading ${update.version}…`;
+    try {
+      await update.downloadAndInstall();
+      await relaunch();
+    } catch (error) {
+      updateMessage = `Update failed: ${error}`;
+    } finally {
+      updateChecking = false;
+    }
+  }
+
   async function restoreSession() {
     const session = await invoke<Session | null>("load_session");
     if (!session || session.tabs.length === 0) {
@@ -383,7 +427,28 @@
 
       <div class="status">
         <span id="blocked">Ads blocked: {blocked}</span>
-        {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
+        <span class="status-right">
+          {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
+          {#if updateMessage}<span id="update-status">{updateMessage}</span>{/if}
+          {#if pendingUpdate}
+            <button
+              id="install-update"
+              type="button"
+              onclick={installUpdate}
+              disabled={updateChecking}
+            >
+              Install &amp; restart
+            </button>
+          {/if}
+          <button
+            id="check-updates"
+            type="button"
+            onclick={checkUpdates}
+            disabled={updateChecking}
+          >
+            Check for updates
+          </button>
+        </span>
       </div>
 
       {#if showExtensions}
@@ -571,11 +636,33 @@
   .status {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     padding: 3px 10px;
     font-size: 12px;
     color: #8a8a93;
     background: #161619;
     border-bottom: 1px solid #2a2a30;
+  }
+
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .status-right button {
+    padding: 2px 8px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #26262c;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .status-right button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .extensions {

@@ -206,6 +206,8 @@ async fn extension_entries(app: AppHandle) -> Result<Vec<extensions::ExtensionEn
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let extensions = extensions_dir(app.handle())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
