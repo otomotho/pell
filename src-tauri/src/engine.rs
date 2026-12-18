@@ -386,6 +386,7 @@ impl ContentEngine for TauriEngine {
             if let Some(tab) = self.tabs.get_mut(&previous) {
                 tab.visible = false;
                 let _ = tab.webview.hide();
+                let _ = set_memory_level(&tab.webview, true);
             }
         }
         self.active = Some(id);
@@ -471,6 +472,7 @@ impl ContentEngine for TauriEngine {
                 ))
                 .map_err(|e| e.to_string())?;
             tab.webview.show().map_err(|e| e.to_string())?;
+            set_memory_level(&tab.webview, false)?;
             if tab.suspended {
                 resume_webview(&tab.webview)?;
                 tab.suspended = false;
@@ -480,6 +482,7 @@ impl ContentEngine for TauriEngine {
             if !entries.iter().any(|entry| entry.id == *id) {
                 tab.visible = false;
                 let _ = tab.webview.hide();
+                let _ = set_memory_level(&tab.webview, true);
             }
         }
         Ok(())
@@ -506,6 +509,7 @@ impl ContentEngine for TauriEngine {
                 if let Some(tab) = self.tabs.get_mut(&previous) {
                     tab.visible = false;
                     let _ = tab.webview.hide();
+                    let _ = set_memory_level(&tab.webview, true);
                 }
             }
         }
@@ -517,6 +521,7 @@ impl ContentEngine for TauriEngine {
             .set_size(LogicalSize::new(rect.width.max(1.0), rect.height.max(1.0)))
             .map_err(|e| e.to_string())?;
         tab.webview.show().map_err(|e| e.to_string())?;
+        set_memory_level(&tab.webview, false)?;
         if tab.suspended {
             resume_webview(&tab.webview)?;
             tab.suspended = false;
@@ -644,6 +649,34 @@ fn navigate_when_ready(webview: Webview, target: tauri::Url) {
             std::thread::sleep(std::time::Duration::from_millis(2000));
         }
     });
+}
+
+/// Asks WebView2 to trim a tab's memory without losing its page.
+/// Used on tabs that are alive but not on screen; `false` restores normal use.
+fn set_memory_level(webview: &Webview, low: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        webview
+            .with_webview(move |wv| unsafe {
+                if let Ok(core) = wv.controller().CoreWebView2() {
+                    if let Ok(core) = core.cast::<ICoreWebView2_19>() {
+                        let _ = core.SetMemoryUsageTargetLevel(if low {
+                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                        } else {
+                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                        });
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    let _ = (webview, low);
+    Ok(())
 }
 
 /// Asks WebView2 to resume a tab suspended with `TrySuspend`.
