@@ -282,6 +282,22 @@ try {
   );
   await chrome.selectOption("#sleep-after", previousSleep);
   console.log("PASS: idle tabs sleep and wake on click");
+
+  // Middle click closes a tab.
+  const tabsBefore = await chrome.locator(".tab").count();
+  await chrome.click("#new-tab");
+  await until(
+    async () => (await chrome.locator(".tab").count()) === tabsBefore + 1,
+    "the new tab",
+    10000,
+  );
+  await chrome.locator(".tab").last().click({ button: "middle" });
+  await until(
+    async () => (await chrome.locator(".tab").count()) === tabsBefore,
+    "the middle-clicked tab to close",
+    10000,
+  );
+  console.log("PASS: middle click closes a tab");
 } finally {
   await browser.close();
 }

@@ -272,7 +272,14 @@
       input: lazy ? "about:blank" : input,
       rect: contentRect(),
     });
-    tabs.push({ ...info, url: input, loaded: !lazy, discarded: false, lastUsed: Date.now(), groupId: null });
+    tabs.push({
+      ...info,
+      url: input,
+      loaded: !lazy,
+      discarded: false,
+      lastUsed: Date.now(),
+      groupId: null,
+    });
     autoGroupTabs();
     activeId = info.id;
     extraIds = [];
@@ -1106,6 +1113,16 @@
     class:split={extraIds.includes(tab.id)}
     class:sleeping={tab.discarded}
     onclick={() => activate(tab.id)}
+    onmousedown={(e) => {
+      if (e.button === 1) e.preventDefault();
+    }}
+    onauxclick={(e) => {
+      // Middle click closes the tab.
+      if (e.button === 1) {
+        e.preventDefault();
+        closeTab(tab.id);
+      }
+    }}
     title={tab.discarded ? `${tab.url} (asleep)` : tab.url}
   >
     {#if tab.discarded}<span class="zzz">💤</span>{/if}

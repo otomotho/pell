@@ -87,6 +87,12 @@ pnpm test:smoke       # CDP end-to-end test, see below
 - A collapsed group still shows its active tab; activating a tab expands its group.
 - Empty groups are removed when their last tab closes or leaves.
 
+## Known limits
+
+- No private mode yet: WebView2's `incognito` flag does not isolate storage when
+  the app shares one profile (verified: localStorage leaks between tabs), so a
+  "private tab" would be a lie until the profile story changes.
+
 ## Invariants
 
 - The chrome never touches a web engine directly; everything goes through
