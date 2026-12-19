@@ -1376,58 +1376,44 @@
 
 <div class="shell">
   {#if switcherOpen}
-    <div
-      class="switcher-backdrop"
-      role="presentation"
-      onclick={(e) => {
-        if (e.target === e.currentTarget) closeSwitcher();
-      }}
-      onkeydown={(e) => e.key === "Escape" && closeSwitcher()}
-    >
-      <div class="switcher" role="dialog" tabindex="-1" aria-label="Switch tab">
-        <input
-          id="switcher-input"
-          bind:this={switcherInput}
-          bind:value={switcherQuery}
-          placeholder="Switch tab…"
-          spellcheck="false"
-          oninput={() => (switcherIndex = 0)}
-          onkeydown={switcherKey}
-        />
-        <ul>
-          {#each switcherResults as tab, index (tab.id)}
-            <li>
-              <button class:selected={index === switcherIndex} onclick={() => chooseSwitcherTab(tab.id)}>
-                <span class="switcher-title">{tab.title || "New tab"}</span>
-                <span class="switcher-url">{tab.url}</span>
-              </button>
-            </li>
-          {:else}
-            <li class="muted">No tab matches.</li>
-          {/each}
-        </ul>
-      </div>
+    <div class="switcher" role="dialog" tabindex="-1" aria-label="Switch tab">
+      <input
+        id="switcher-input"
+        bind:this={switcherInput}
+        bind:value={switcherQuery}
+        placeholder="Switch tab…"
+        spellcheck="false"
+        oninput={() => (switcherIndex = 0)}
+        onkeydown={switcherKey}
+      />
+      <ul>
+        {#each switcherResults as tab, index (tab.id)}
+          <li>
+            <button class:selected={index === switcherIndex} onclick={() => chooseSwitcherTab(tab.id)}>
+              <span class="switcher-title">{tab.title || "New tab"}</span>
+              <span class="switcher-url">{tab.url}</span>
+            </button>
+          </li>
+        {:else}
+          <li class="muted">No tab matches.</li>
+        {/each}
+      </ul>
     </div>
   {/if}
 
   {#if tabMenu}
-    <div
-      class="context-backdrop"
-      role="presentation"
-      onclick={() => (tabMenu = null)}
-      onkeydown={(e) => e.key === "Escape" && (tabMenu = null)}
-    >
-      <div class="context" role="menu" tabindex="-1" style="left:{tabMenu.x}px; top:{tabMenu.y}px">
-        <button type="button" onclick={() => runMenu((id) => placeTab(id, "left"))}>Split left</button>
-        <button type="button" onclick={() => runMenu((id) => placeTab(id, "right"))}>Split right</button>
-        <button type="button" onclick={() => runMenu((id) => placeTab(id, "top"))}>Split above</button>
-        <button type="button" onclick={() => runMenu((id) => placeTab(id, "bottom"))}>Split below</button>
-        <hr />
-        <button type="button" onclick={() => runMenu((id) => activate(id))}>Focus</button>
-        <button type="button" onclick={() => runMenu((id) => duplicateTab(id))}>Duplicate</button>
-        <button type="button" onclick={() => runMenu((id) => closeTab(id))}>Close</button>
-        <button type="button" onclick={() => runMenu((id) => closeOthers(id))}>Close others</button>
-      </div>
+    <div class="context-bar" role="menu">
+      <span class="context-tab">
+        {tabs.find((t) => t.id === tabMenu?.tabId)?.title ?? "Tab"}
+      </span>
+      <button type="button" onclick={() => runMenu((id) => placeTab(id, "left"))}>Split left</button>
+      <button type="button" onclick={() => runMenu((id) => placeTab(id, "right"))}>Split right</button>
+      <button type="button" onclick={() => runMenu((id) => placeTab(id, "top"))}>Split above</button>
+      <button type="button" onclick={() => runMenu((id) => placeTab(id, "bottom"))}>Split below</button>
+      <button type="button" onclick={() => runMenu((id) => duplicateTab(id))}>Duplicate</button>
+      <button type="button" onclick={() => runMenu((id) => closeTab(id))}>Close</button>
+      <button type="button" onclick={() => runMenu((id) => closeOthers(id))}>Close others</button>
+      <button type="button" class="context-done" onclick={() => (tabMenu = null)}>Done</button>
     </div>
   {/if}
 
@@ -1471,23 +1457,6 @@
             onkeydown={addressKeydown}
             onblur={() => (suggestionsOpen = false)}
           />
-          {#if suggestionsOpen && suggestions.length > 0}
-            <ul class="suggestions">
-              {#each suggestions as entry, index (entry.url + entry.at)}
-                <li>
-                  <button
-                    type="button"
-                    class:selected={index === suggestionIndex}
-                    onmousedown={(event) => event.preventDefault()}
-                    onclick={() => chooseSuggestion(entry)}
-                  >
-                    <span class="suggestion-title">{entry.title || entry.url}</span>
-                    <span class="suggestion-url">{entry.url}</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
         </div>
         <button
           id="bookmark-page"
@@ -1587,6 +1556,24 @@
         </div>
       {/if}
       </div>
+
+      {#if suggestionsOpen && suggestions.length > 0}
+        <ul class="suggestions">
+          {#each suggestions as entry, index (entry.url + entry.at)}
+            <li>
+              <button
+                type="button"
+                class:selected={index === suggestionIndex}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => chooseSuggestion(entry)}
+              >
+                <span class="suggestion-title">{entry.title || entry.url}</span>
+                <span class="suggestion-url">{entry.url}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
 
       {#if permission}
         <div class="permission" role="alertdialog" aria-label="Site permission">
@@ -2088,19 +2075,15 @@
   }
 
   .menu {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 10px;
-    right: 10px;
-    z-index: 50;
+    flex: 1 0 100%;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    max-height: 50vh;
+    overflow-y: auto;
     padding: 10px;
     background: #141417;
-    border: 1px solid #2f2f36;
-    border-radius: 12px;
-    box-shadow: 0 16px 40px #000a;
+    border-bottom: 1px solid #222228;
     animation: menu-in 0.14s ease-out;
   }
 
@@ -2287,18 +2270,11 @@
   }
 
   .suggestions {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 20;
-    margin: 4px 0 0;
-    padding: 4px;
+    margin: 0;
+    padding: 4px 10px 6px;
     list-style: none;
-    background: #101014;
-    border: 1px solid #2f2f36;
-    border-radius: 8px;
-    box-shadow: 0 8px 24px #0008;
+    background: #141417;
+    border-bottom: 1px solid #222228;
     max-height: 320px;
     overflow-y: auto;
   }
@@ -2658,66 +2634,54 @@
     inset: 30%;
   }
 
-  .context-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-  }
-
-  .context {
-    position: absolute;
+  .context-bar {
     display: flex;
-    flex-direction: column;
-    min-width: 160px;
-    padding: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
     background: #141417;
-    border: 1px solid #2f2f36;
-    border-radius: 8px;
-    box-shadow: 0 12px 32px #000a;
+    border-bottom: 1px solid #222228;
+    animation: menu-in 0.14s ease-out;
   }
 
-  .context button {
-    padding: 6px 10px;
-    border: none;
-    border-radius: 5px;
-    background: transparent;
+  .context-tab {
+    margin-right: 6px;
+    color: #eef0ff;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .context-bar button {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: #26262c;
     color: inherit;
     font: inherit;
     font-size: 12px;
-    text-align: left;
     cursor: pointer;
   }
 
-  .context button:hover {
-    background: #26262c;
+  .context-bar button:hover {
+    background: #31313a;
+    color: #fff;
   }
 
-  .context hr {
-    margin: 4px 6px;
-    border: none;
-    border-top: 1px solid #26262c;
-  }
-
-  .switcher-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    display: flex;
-    justify-content: center;
-    padding-top: 12vh;
-    background: #0006;
+  .context-done {
+    margin-left: auto;
   }
 
   .switcher {
-    width: min(560px, 90vw);
-    max-height: 60vh;
     display: flex;
     flex-direction: column;
-    padding: 8px;
+    gap: 6px;
+    max-height: 50vh;
+    padding: 10px;
     background: #141417;
-    border: 1px solid #2f2f36;
-    border-radius: 10px;
-    box-shadow: 0 16px 48px #000a;
+    border-bottom: 1px solid #222228;
+    animation: menu-in 0.14s ease-out;
   }
 
   .switcher input {
