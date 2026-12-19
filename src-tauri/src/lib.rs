@@ -442,15 +442,22 @@ pub fn run() {    tauri::Builder::default()
             app.manage(storage::Store::open(data));
             app.manage(Tabs::new(extensions.clone()));
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Pell")
                 .inner_size(1280.0, 800.0)
                 // The chrome owns its shortcuts (Ctrl+F opens our find bar,
                 // not WebView2's); content tabs keep the defaults.
                 .browser_accelerator_keys(false)
                 .browser_extensions_enabled(true)
-                .extensions_path(&extensions)
-                .build()?;
+                .extensions_path(&extensions);
+            // A CDP port for the smoke test only: never in a normal launch.
+            if let Ok(port) = std::env::var("PELL_DEBUG_PORT") {
+                window = window.additional_browser_args(&format!(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                     --remote-debugging-port={port}"
+                ));
+            }
+            window.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

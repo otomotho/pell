@@ -95,6 +95,7 @@ jobs:
       - name: Run the app and the CDP smoke test
         shell: pwsh
         run: |
+          $env:PELL_DEBUG_PORT = "9222"
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
           $dev = Start-Process -FilePath "cmd.exe" -ArgumentList "/c pnpm tauri dev" -PassThru `
             -RedirectStandardOutput dev-out.log -RedirectStandardError dev-err.log
