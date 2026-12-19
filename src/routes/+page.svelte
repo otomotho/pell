@@ -1475,84 +1475,115 @@
         >⋯</button>
       {#if menuOpen}
         <div class="menu">
-          <div class="menu-row">
-            <input
-              id="hide-input"
-              bind:value={hideSelector}
-              placeholder="Hide a selector…"
-              spellcheck="false"
-              onkeydown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  hide(e);
-                }
-              }}
-            />
-            <button id="hide-button" type="button" onclick={hide} disabled={activeId === null}>Hide</button>
-          </div>
-          <div class="menu-row">
-            <button id="sleep" type="button" onclick={sleep} disabled={activeId === null}>Sleep</button>
-            <button id="sleep-rest" type="button" onclick={sleepTheRest} disabled={tabs.length < 2}>Sleep rest</button>
-            <button id="split" type="button" onclick={toggleSplit} disabled={activeId === null || tabs.length < 2}>Split</button>
-            <button id="add-pane" type="button" onclick={addPane} disabled={paneIds.length < 2 || paneIds.length >= 4}>Add pane</button>
-            <button id="sidebar" type="button" class:on={sidebar} onclick={() => { sidebar = !sidebar; localStorage.setItem("sidebar", sidebar ? "1" : "0"); }}>Sidebar</button>
-          </div>
-          <div class="menu-row">
-            <button id="new-group" type="button" onclick={newGroupFromActive} disabled={activeId === null}>New group</button>
-            <button id="group-by-site" type="button" onclick={groupBySite} disabled={tabs.length < 2}>Group by site</button>
-            <button id="auto-groups" type="button" class:on={autoGroups} onclick={toggleAutoGroups}>Auto group</button>
-          </div>
-          <div class="menu-row">
-            <button id="extensions-toggle" type="button" onclick={() => { toggleExtensions(); menuOpen = false; }}>Extensions</button>
-            <button id="history-toggle" type="button" onclick={() => { toggleHistory(); menuOpen = false; }}>History</button>
-            <button id="bookmarks-toggle" type="button" onclick={() => { toggleBookmarks(); menuOpen = false; }}>Bookmarks</button>
-            <button id="downloads-toggle" type="button" onclick={() => { showDownloads = !showDownloads; menuOpen = false; }}>
-              Downloads{downloads.length > 0 ? ` (${downloads.length})` : ""}
-            </button>
-          </div>
-          <div class="menu-row settings">
-            <label>
-              Sleep after
-              <select id="sleep-after" bind:value={sleepAfter} onchange={() => localStorage.setItem("sleep-after", String(sleepAfter))}>
-                <option value={10}>10 s</option>
-                <option value={60}>1 min</option>
-                <option value={600}>10 min</option>
-                <option value={0}>never</option>
-              </select>
-            </label>
-            <label>
-              Memory budget
-              <input id="memory-budget" type="number" min="0" step="128" bind:value={budget} onchange={() => localStorage.setItem("memory-budget", String(budget))} />
-              MB
-            </label>
-            <button
-              id="keep-site"
-              type="button"
-              class:on={keepSites.includes(siteOf(tabs.find((t) => t.id === activeId)?.url ?? ""))}
-              onclick={keepActiveSite}
-              disabled={activeId === null}>Keep site awake</button
-            >
-            <button id="check-updates" type="button" onclick={checkUpdates} disabled={updateChecking}>Check for updates</button>
-            {#if pendingUpdate}
-              <button id="install-update" type="button" onclick={installUpdate} disabled={updateChecking}>Install & restart</button>
-            {/if}
-          </div>
-          <div class="menu-row info">
-            <span id="blocked">Ads blocked: {blocked}</span>
-            <span id="memory" title="Memory used by Pell">{Math.round(memory / 1024 / 1024)} MB</span>
-            {#if paneIds.length > 1}<span id="panes">{paneIds.length} panes</span>{/if}
-            {#if updateMessage}<span id="update-status">{updateMessage}</span>{/if}
-          </div>
-          <div class="menu-row shortcuts">
-            <span><kbd>Ctrl</kbd><kbd>T</kbd> new tab</span>
-            <span><kbd>Ctrl</kbd><kbd>W</kbd> close</span>
-            <span><kbd>Ctrl</kbd><kbd>L</kbd> address</span>
-            <span><kbd>Ctrl</kbd><kbd>F</kbd> find</span>
-            <span><kbd>Ctrl</kbd><kbd>K</kbd> switch tab</span>
-            <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd> reopen</span>
-            <span><kbd>Ctrl</kbd><kbd>Y</kbd> history</span>
-            <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>N</kbd> private</span>
-          </div>
+          <section class="menu-section">
+            <h3>Page</h3>
+            <div class="row">
+              <input
+                id="hide-input"
+                bind:value={hideSelector}
+                placeholder="Hide a selectorâ€¦"
+                spellcheck="false"
+                onkeydown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    hide(e);
+                  }
+                }}
+              />
+              <button id="hide-button" type="button" onclick={hide} disabled={activeId === null}>Hide</button>
+            </div>
+            <div class="row">
+              <button id="sleep" type="button" onclick={sleep} disabled={activeId === null}>Sleep</button>
+              <button id="sleep-rest" type="button" onclick={sleepTheRest} disabled={tabs.length < 2}>Sleep rest</button>
+              <button
+                id="keep-site"
+                type="button"
+                class:on={keepSites.includes(siteOf(tabs.find((t) => t.id === activeId)?.url ?? ""))}
+                onclick={keepActiveSite}
+                disabled={activeId === null}>Keep site awake</button
+              >
+            </div>
+          </section>
+
+          <section class="menu-section">
+            <h3>Layout</h3>
+            <div class="row">
+              <button id="sidebar" type="button" class:on={sidebar} onclick={() => { sidebar = !sidebar; localStorage.setItem("sidebar", sidebar ? "1" : "0"); }}>Sidebar</button>
+              <button id="split" type="button" onclick={toggleSplit} disabled={activeId === null || tabs.length < 2}>Split</button>
+              <button id="add-pane" type="button" onclick={addPane} disabled={paneIds.length < 2 || paneIds.length >= 4}>Add pane</button>
+            </div>
+          </section>
+
+          <section class="menu-section">
+            <h3>Tabs</h3>
+            <div class="row">
+              <button id="new-group" type="button" onclick={newGroupFromActive} disabled={activeId === null}>New group</button>
+              <button id="group-by-site" type="button" onclick={groupBySite} disabled={tabs.length < 2}>Group by site</button>
+              <button id="auto-groups" type="button" class:on={autoGroups} onclick={toggleAutoGroups}>Auto group</button>
+            </div>
+          </section>
+
+          <section class="menu-section">
+            <h3>Panels</h3>
+            <div class="row">
+              <button id="extensions-toggle" type="button" onclick={() => { toggleExtensions(); menuOpen = false; }}>Extensions</button>
+              <button id="history-toggle" type="button" onclick={() => { toggleHistory(); menuOpen = false; }}>History</button>
+              <button id="bookmarks-toggle" type="button" onclick={() => { toggleBookmarks(); menuOpen = false; }}>Bookmarks</button>
+              <button id="downloads-toggle" type="button" onclick={() => { showDownloads = !showDownloads; menuOpen = false; }}>
+                Downloads{downloads.length > 0 ? ` (${downloads.length})` : ""}
+              </button>
+            </div>
+          </section>
+
+          <section class="menu-section">
+            <h3>Memory</h3>
+            <div class="row">
+              <label>
+                Sleep after
+                <select id="sleep-after" bind:value={sleepAfter} onchange={() => localStorage.setItem("sleep-after", String(sleepAfter))}>
+                  <option value={10}>10 s</option>
+                  <option value={60}>1 min</option>
+                  <option value={600}>10 min</option>
+                  <option value={0}>never</option>
+                </select>
+              </label>
+              <label>
+                Budget
+                <input id="memory-budget" type="number" min="0" step="128" bind:value={budget} onchange={() => localStorage.setItem("memory-budget", String(budget))} />
+                MB
+              </label>
+            </div>
+            <p class="stat">
+              <span id="memory" title="Memory used by Pell">{Math.round(memory / 1024 / 1024)} MB</span>
+              in use Â·
+              <span id="blocked">Ads blocked: {blocked}</span>
+              {#if updateMessage}<span id="update-status">Â· {updateMessage}</span>{/if}
+            </p>
+          </section>
+
+          <section class="menu-section">
+            <h3>Updates</h3>
+            <div class="row">
+              <button id="check-updates" type="button" onclick={checkUpdates} disabled={updateChecking}>Check for updates</button>
+              {#if pendingUpdate}
+                <button id="install-update" type="button" onclick={installUpdate} disabled={updateChecking}>Install & restart</button>
+              {/if}
+            </div>
+          </section>
+
+          <section class="menu-section shortcuts-section">
+            <h3>Shortcuts</h3>
+            <div class="shortcuts">
+              <span><kbd>Ctrl</kbd><kbd>T</kbd> new tab</span>
+              <span><kbd>Ctrl</kbd><kbd>W</kbd> close</span>
+              <span><kbd>Ctrl</kbd><kbd>L</kbd> address</span>
+              <span><kbd>Ctrl</kbd><kbd>F</kbd> find</span>
+              <span><kbd>Ctrl</kbd><kbd>K</kbd> switch tab</span>
+              <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd> reopen</span>
+              <span><kbd>Ctrl</kbd><kbd>Y</kbd> history</span>
+              <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>N</kbd> private</span>
+            </div>
+          </section>
         </div>
       {/if}
       </div>
@@ -2076,10 +2107,10 @@
 
   .menu {
     flex: 1 0 100%;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     gap: 8px;
-    max-height: 50vh;
+    max-height: 55vh;
     overflow-y: auto;
     padding: 10px;
     background: #141417;
@@ -2096,12 +2127,6 @@
       opacity: 1;
       transform: none;
     }
-  }
-
-  .menu-row.info {
-    justify-content: space-between;
-    color: #77777f;
-    font-size: 11px;
   }
 
   .permission {
@@ -2163,27 +2188,52 @@
     line-height: 16px;
   }
 
-  .menu-row {
+  .menu-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    background: #17171b;
+    border: 1px solid #222228;
+    border-radius: 10px;
+  }
+
+  .menu-section h3 {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #77777f;
+  }
+
+  .menu-section .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
 
-  .menu-row + .menu-row {
-    padding-top: 8px;
-    border-top: 1px solid #222228;
-  }
-
-  .menu-row.settings {
+  .menu-section label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     font-size: 12px;
     color: #9a9aa3;
   }
 
-  .menu-row label {
+  .stat {
+    margin: 0;
+    font-size: 11px;
+    color: #77777f;
+  }
+
+  .shortcuts {
     display: flex;
-    align-items: center;
-    gap: 4px;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: #77777f;
   }
 
   .menu input,
