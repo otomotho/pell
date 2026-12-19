@@ -1,6 +1,6 @@
 [package]
 name = "pell"
-version = "0.1.0"
+version = "0.1.1"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -44,3 +44,4 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
