@@ -89,9 +89,12 @@ pnpm test:smoke       # CDP end-to-end test, see below
 
 ## Known limits
 
-- No private mode yet: WebView2's `incognito` flag does not isolate storage when
-  the app shares one profile (verified: localStorage leaks between tabs), so a
-  "private tab" would be a lie until the profile story changes.
+- Private tabs run in their own WebView2 environment (`PrivateProfile`, wiped
+  at startup) with no extensions, and are excluded from the session and the
+  history. Their pages do not appear on the main CDP endpoint (separate browser
+  process), so they cannot be inspected with the smoke test tooling.
+- The private profile's storage is only written to disk when WebView2 flushes
+  it; do not conclude "not isolated" from a missing leveldb key.
 
 ## Invariants
 

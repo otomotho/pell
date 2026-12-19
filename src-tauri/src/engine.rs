@@ -88,7 +88,13 @@ pub struct FindResult {
 /// What the app needs from a web engine. One implementation today
 /// ([`TauriEngine`]); the point is that tabs never talk to Tauri directly.
 pub trait ContentEngine: Send + Sync {
-    fn open(&mut self, app: &AppHandle, input: &str, rect: Rect) -> Result<TabInfo, String>;
+    fn open(
+        &mut self,
+        app: &AppHandle,
+        input: &str,
+        rect: Rect,
+        private: bool,
+    ) -> Result<TabInfo, String>;
     fn close(&mut self, id: TabId) -> Result<(), String>;
     fn navigate(&mut self, id: TabId, input: &str) -> Result<(), String>;
     fn back(&mut self, id: TabId) -> Result<(), String>;
@@ -151,11 +157,17 @@ pub struct TauriEngine {
     active: Option<TabId>,
     next_id: TabId,
     extensions: PathBuf,
+    /// WebView2 user data folder for private tabs, wiped at startup.
+    private_profile: PathBuf,
     blocker: Blocker,
 }
 
 impl TauriEngine {
     pub fn new(extensions: PathBuf) -> Self {
+        let private_profile = extensions
+            .parent()
+            .map(|data| data.join("PrivateProfile"))
+            .unwrap_or_else(|| PathBuf::from("PrivateProfile"));
         Self {
             tabs: HashMap::new(),
             hidden: Hidden::default(),
@@ -164,6 +176,7 @@ impl TauriEngine {
             active: None,
             next_id: 1,
             extensions,
+            private_profile,
             blocker: Blocker::default(),
         }
     }
@@ -270,7 +283,13 @@ fn title_of(url: &tauri::Url) -> String {
 }
 
 impl ContentEngine for TauriEngine {
-    fn open(&mut self, app: &AppHandle, input: &str, rect: Rect) -> Result<TabInfo, String> {
+    fn open(
+        &mut self,
+        app: &AppHandle,
+        input: &str,
+        rect: Rect,
+        private: bool,
+    ) -> Result<TabInfo, String> {
         let url = normalize(input)?;
         let window = app.get_window("main").ok_or("no main window")?;
         let id = self.next_id;
@@ -290,8 +309,6 @@ impl ContentEngine for TauriEngine {
         let download_app = app.clone();
         let downloads = self.downloads.clone();
         let builder = WebviewBuilder::new(&label, WebviewUrl::External(initial))
-            .browser_extensions_enabled(true)
-            .extensions_path(&self.extensions)
             // target=_blank and window.open: deny the OS window, let the
             // chrome open a tab instead. Runs on the main thread, so the
             // event is emitted from the async runtime.
@@ -388,6 +405,16 @@ impl ContentEngine for TauriEngine {
                     }
                 });
             });
+
+        // Extensions only in the normal profile: a private tab gets its own
+        // throwaway WebView2 environment instead.
+        let builder = if private {
+            builder.data_directory(self.private_profile.clone())
+        } else {
+            builder
+                .browser_extensions_enabled(true)
+                .extensions_path(&self.extensions)
+        };
 
         let webview = window
             .add_child(

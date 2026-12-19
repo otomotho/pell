@@ -82,11 +82,12 @@ async fn open_tab(
     tabs: State<'_, Tabs>,
     input: String,
     rect: Rect,
+    private: Option<bool>,
 ) -> Result<TabInfo, String> {
     tabs.0
         .lock()
         .map_err(|_| "tabs lock poisoned".to_string())?
-        .open(&app, &input, rect)
+        .open(&app, &input, rect, private.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -387,6 +388,8 @@ pub fn run() {    tauri::Builder::default()
             // history and bookmarks (not the old WebView2 profile).
             let data = app_data(app.handle())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            // A private tab's profile never survives a run.
+            let _ = std::fs::remove_dir_all(data.join("PrivateProfile"));
             if !data.exists() {
                 if let Some(old) = data.parent().map(|parent| parent.join("app.search.windows")) {
                     if old.is_dir() {

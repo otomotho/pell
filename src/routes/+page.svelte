@@ -15,6 +15,8 @@
     lastUsed: number;
     /// Tab group id, `null` when the tab is ungrouped.
     groupId: number | null;
+    /// Opened in a throwaway WebView2 profile.
+    private: boolean;
   };
   type TabGroup = { id: number; name: string; color: string; collapsed: boolean };
   type TabInfo = { id: number; url: string; title: string; finished: boolean };
@@ -251,12 +253,14 @@
     if (restoring) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      const active = tabs.findIndex((t) => t.id === activeId);
+      // Private tabs never touch the session.
+      const savable = tabs.filter((t) => !t.private);
+      const active = savable.findIndex((t) => t.id === activeId);
       const session: Session = {
-        tabs: tabs.map((t) => t.url),
+        tabs: savable.map((t) => t.url),
         active: active >= 0 ? active : null,
         groups: groups.map(({ name, color, collapsed }) => ({ name, color, collapsed })),
-        tabGroups: tabs.map((t) => {
+        tabGroups: savable.map((t) => {
           if (t.groupId === null) return null;
           const index = groups.findIndex((g) => g.id === t.groupId);
           return index >= 0 ? index : null;
@@ -266,11 +270,12 @@
     }, 400);
   }
 
-  async function openTab(input = "about:blank", lazy = false) {
+  async function openTab(input = "about:blank", lazy = false, privateTab = false) {
     if (findOpen) closeFind();
     const info = await invoke<TabInfo>("open_tab", {
       input: lazy ? "about:blank" : input,
       rect: contentRect(),
+      private: privateTab,
     });
     tabs.push({
       ...info,
@@ -279,6 +284,7 @@
       discarded: false,
       lastUsed: Date.now(),
       groupId: null,
+      private: privateTab,
     });
     autoGroupTabs();
     activeId = info.id;
@@ -1064,7 +1070,9 @@
       if (activeId === event.payload.id) address = event.payload.url;
       autoGroupTabs();
       // Only a finished page load is a visit: `tab-updated` fires on start too.
-      if (event.payload.finished && /^https?:/.test(event.payload.url)) {
+      // Private tabs leave no trace in the history.
+      const isPrivate = tabs.find((t) => t.id === event.payload.id)?.private ?? false;
+      if (!isPrivate && event.payload.finished && /^https?:/.test(event.payload.url)) {
         invoke("record_visit", {
           url: event.payload.url,
           title: event.payload.title,
@@ -1112,6 +1120,7 @@
     class:active={tab.id === activeId}
     class:split={extraIds.includes(tab.id)}
     class:sleeping={tab.discarded}
+    class:private={tab.private}
     onclick={() => activate(tab.id)}
     onmousedown={(e) => {
       if (e.button === 1) e.preventDefault();
@@ -1125,6 +1134,7 @@
     }}
     title={tab.discarded ? `${tab.url} (asleep)` : tab.url}
   >
+    {#if tab.private}<span class="badge">🕶</span>{/if}
     {#if tab.discarded}<span class="zzz">💤</span>{/if}
     <span class="title">{tab.title || "New tab"}</span>
     <span
@@ -1194,6 +1204,7 @@
     </div>
   {/each}
   <button id="new-tab" class="new" onclick={() => openTab()} title="New tab">+</button>
+  <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">🕶</button>
 {/snippet}
 
 <div class="shell">
@@ -1639,6 +1650,15 @@
 
   .tab.sleeping {
     opacity: 0.5;
+  }
+
+  .tab.private {
+    border-style: dashed;
+    border-color: #5b4a8a;
+  }
+
+  .badge {
+    font-size: 11px;
   }
 
   .zzz {
