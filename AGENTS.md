@@ -1,6 +1,6 @@
-# search-windows
+# pell
 
-Search for Windows: a thin browser chrome written in Svelte, over child
+Pell: a thin browser chrome written in Svelte, over child
 WebView2 tabs managed in Rust by Tauri.
 
 ## Stack
@@ -28,7 +28,7 @@ pnpm test:smoke       # CDP end-to-end test, see below
   `WebResourceRequested` answers blocklisted hosts with a 403 before they leave.
   The host list is `src-tauri/resources/blocklist.txt`.
 - `src-tauri/src/extensions.rs` - extensions are unpacked Chrome extensions under
-  `%APPDATA%\app.search.windows\Extensions\<name>`; wry loads every subfolder at startup
+  `%APPDATA%\app.pell.browser\Extensions\<name>`; wry loads every subfolder at startup
   (WebView2 `AddBrowserExtension`), and the profile gives each one its real id.
   Installing from the Chrome Web Store downloads the CRX over WinHTTP, checks the
   `Cr24` magic, that the header's `crx_id` and public key belong to the requested id,
@@ -51,7 +51,7 @@ pnpm test:smoke       # CDP end-to-end test, see below
   split view (draggable dividers), sent to the engine as a layout
   (`apply_layout`). Tabs show at the top or in a side panel; both use the
   same list.
-- Sessions are saved to `%APPDATA%\app.search.windows\session.json` (atomic write),
+- Sessions are saved to `%APPDATA%\app.pell.browser\session.json` (atomic write),
   and restored lazily: only the active tab loads, the others wait for a click.
   The session also keeps the tab groups (`groups` plus a per-tab `tabGroups`
   index); both are optional in the JSON, so old session files still load.
@@ -144,7 +144,7 @@ in the Extensions folder:
 ```powershell
 $zip = Join-Path $env:TEMP "bitwarden-chrome.zip"
 Invoke-WebRequest "https://github.com/bitwarden/clients/releases/download/browser-v2026.11.2/bit-dist-chrome-2026.11.2.zip" -OutFile $zip
-$dest = Join-Path $env:APPDATA "app.search.windows\Extensions\bitwarden"
+$dest = Join-Path $env:APPDATA "app.pell.browser\Extensions\bitwarden"
 New-Item -ItemType Directory -Force $dest | Out-Null
 Expand-Archive $zip -DestinationPath $dest -Force
 ```
@@ -166,7 +166,7 @@ It needs an interactive desktop session, so it runs manually, never in CI.
 
 ## Packaging, CI and updater
 
-- Product name is `Search`, identifier `app.search.windows`. Bundles: NSIS
+- Product name is `Pell`, identifier `app.pell.browser`. Bundles: NSIS
   (per-user, updater path) and MSI (manual deployment), see `src-tauri/tauri.conf.json`.
 - `src-tauri/tauri.release.conf.json` turns on `createUpdaterArtifacts`; it is
   merged by the release workflow (`tauri build --config ...`) so local builds

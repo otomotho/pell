@@ -1,4 +1,4 @@
-//! Search for Windows: a thin chrome (Svelte) over child webviews.
+//! Pell: a thin chrome (Svelte) over child webviews.
 //!
 //! The commands here are the only bridge between the two: the chrome asks
 //! for tabs, bounds and page actions; the engine does the rest.
@@ -348,23 +348,55 @@ async fn restart_app(app: AppHandle) {
     app.restart();
 }
 
+/// Copies a directory tree (used once, when the app is renamed).
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    tauri::Builder::default()
+pub fn run() {    tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            // One-time move from the old name: keep extensions, session,
+            // history and bookmarks (not the old WebView2 profile).
+            let data = app_data(app.handle())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            if !data.exists() {
+                if let Some(old) = data.parent().map(|parent| parent.join("app.search.windows")) {
+                    if old.is_dir() {
+                        std::fs::create_dir_all(&data)?;
+                        for entry in ["Extensions", "session.json", "history.json", "bookmarks.json"] {
+                            let from = old.join(entry);
+                            let to = data.join(entry);
+                            if from.is_dir() {
+                                copy_dir(&from, &to)?;
+                            } else if from.is_file() {
+                                let _ = std::fs::copy(&from, &to);
+                            }
+                        }
+                    }
+                }
+            }
             let extensions = extensions_dir(app.handle())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             std::fs::create_dir_all(&extensions)?;
-            let data = app_data(app.handle())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             app.manage(storage::Store::open(data));
             app.manage(Tabs::new(extensions.clone()));
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("Search")
+                .title("Pell")
                 .inner_size(1280.0, 800.0)
                 // The chrome owns its shortcuts (Ctrl+F opens our find bar,
                 // not WebView2's); content tabs keep the defaults.

@@ -404,7 +404,7 @@
         updateMessage = `Update ${update.version} available.`;
       } else {
         pendingUpdate = null;
-        updateMessage = "Search is up to date.";
+        updateMessage = "Pell is up to date.";
       }
     } catch (error) {
       pendingUpdate = null;

@@ -1,4 +1,4 @@
-# Search for Windows
+# Pell
 
 A thin browser chrome written in Svelte, over WebView2 tabs managed in Rust by
 Tauri. See `AGENTS.md` for the architecture and the project rules.
@@ -33,9 +33,9 @@ pnpm tauri build
 This builds the release binary and both bundle targets configured in
 `src-tauri/tauri.conf.json`:
 
-- NSIS installer: `src-tauri/target/release/bundle/nsis/Search_<version>_x64-setup.exe`
+- NSIS installer: `src-tauri/target/release/bundle/nsis/Pell_<version>_x64-setup.exe`
   (per-user install, no admin prompt; this is the installer the updater uses).
-- MSI: `src-tauri/target/release/bundle/msi/Search_<version>_x64_en-US.msi`
+- MSI: `src-tauri/target/release/bundle/msi/Pell_<version>_x64_en-US.msi`
   (for manual deployment, e.g. Intune or Group Policy).
 
 Keep the version in `src-tauri/tauri.conf.json` (and `package.json`) in sync

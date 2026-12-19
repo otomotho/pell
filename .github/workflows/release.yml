@@ -50,8 +50,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "Search ${{ github.ref_name }}"
-          releaseBody: "Windows installers and updater artifacts for Search ${{ github.ref_name }}."
+          releaseName: "Pell ${{ github.ref_name }}"
+          releaseBody: "Windows installers and updater artifacts for Pell ${{ github.ref_name }}."
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true

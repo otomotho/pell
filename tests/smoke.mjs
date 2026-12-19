@@ -233,7 +233,7 @@ try {
   console.log("PASS: the extension popup opens");
 
   // The session is written for the next launch.
-  const sessionFile = `${process.env.APPDATA}\\app.search.windows\\session.json`;
+  const sessionFile = `${process.env.APPDATA}\\app.pell.browser\\session.json`;
   const saved = await until(
     () => {
       try {

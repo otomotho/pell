@@ -445,7 +445,7 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
 
     unsafe {
         let session = Handle(WinHttpOpen(
-            &HSTRING::from("SearchForWindows/0.1"),
+            &HSTRING::from("Pell/0.1"),
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             PCWSTR::null(),
             PCWSTR::null(),
