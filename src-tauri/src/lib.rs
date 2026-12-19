@@ -230,6 +230,23 @@ async fn memory_usage() -> Result<u64, String> {
     memory::private_bytes()
 }
 
+/// Removes the private profile's files once no private tab is left.
+/// WebView2 releases the files with a delay, so this retries in the background.
+#[tauri::command]
+async fn wipe_private_profile(app: AppHandle) -> Result<(), String> {
+    let dir = app_data(&app)?.join("PrivateProfile");
+    tauri::async_runtime::spawn_blocking(move || {
+        for _ in 0..20 {
+            match std::fs::remove_dir_all(&dir) {
+                Ok(()) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
+            }
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 async fn blocked_count(tabs: State<'_, Tabs>) -> Result<u32, String> {
     Ok(tabs
@@ -445,6 +462,7 @@ pub fn run() {    tauri::Builder::default()
             discard_tab,
             tab_playing_audio,
             memory_usage,
+            wipe_private_profile,
             extension_entries,
             record_visit,
             search_history,

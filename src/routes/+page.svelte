@@ -352,6 +352,10 @@
       activeId = null;
       if (tabs.length > 0) await activate(tabs[tabs.length - 1].id);
     }
+    // The last private tab closed: erase what it left on disk.
+    if (!tabs.some((t) => t.private)) {
+      invoke("wipe_private_profile").catch(console.error);
+    }
     await applyLayout();
     scheduleSave();
   }
@@ -957,6 +961,7 @@
     const key = event.key.toLowerCase();
     let handled = true;
     if (event.shiftKey && key === "t") void reopenClosed();
+    else if (event.shiftKey && key === "n") void openTab("about:blank", false, true);
     else if (event.shiftKey && key === "b") void toggleBookmarks().catch(console.error);
     else if (event.shiftKey && key === "tab") void cycleTab(-1);
     else if (key === "tab") void cycleTab(1);
