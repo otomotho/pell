@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pell</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #1b1b1f;
+        color: #e6e6e6;
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        height: 100%;
+      }
+      svg {
+        width: 96px;
+        height: 96px;
+        border-radius: 24px;
+        box-shadow: 0 18px 50px #0007;
+      }
+      .name {
+        font-size: 28px;
+        letter-spacing: 0.08em;
+        color: #eef0ff;
+      }
+      .hint {
+        max-width: 420px;
+        text-align: center;
+        font-size: 13px;
+        line-height: 1.6;
+        color: #77777f;
+      }
+      kbd {
+        padding: 1px 6px;
+        border: 1px solid #2f2f36;
+        border-radius: 5px;
+        background: #101014;
+        color: #9a9aa3;
+        font-family: inherit;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 512 512" role="img" aria-label="Pell">
+        <defs>
+          <linearGradient id="mist" x1="0" y1="0" x2="0.7" y2="1">
+            <stop offset="0" stop-color="#c7caff" />
+            <stop offset="1" stop-color="#8f94e6" />
+          </linearGradient>
+        </defs>
+        <rect width="512" height="512" rx="116" fill="#17171b" />
+        <ellipse cx="256" cy="268" rx="148" ry="128" fill="url(#mist)" />
+        <ellipse cx="288" cy="232" rx="96" ry="76" fill="#eef0ff" opacity="0.35" />
+      </svg>
+      <div class="name">Pell</div>
+      <p class="hint">
+        Type an address above, or a few words to search.<br />
+        <kbd>Ctrl</kbd>+<kbd>K</kbd> switches tabs, <kbd>Ctrl</kbd>+<kbd>T</kbd> opens one,
+        <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> opens a private one.
+      </p>
+    </main>
+  </body>
+</html>

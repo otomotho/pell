@@ -48,12 +48,12 @@ try {
 
   // One tab opens at launch; a second one comes from the + button.
   await until(
-    () => pages().find((p) => p.url() === "about:blank"),
+    () => pages().find((p) => p.url().endsWith("/start.html")),
     "the first tab",
   );
   await chrome.click("#new-tab");
   await until(async () => {
-    const blanks = pages().filter((p) => p.url() === "about:blank");
+    const blanks = pages().filter((p) => p.url().endsWith("/start.html"));
     return blanks.length >= 2 ? blanks[blanks.length - 1] : null;
   }, "a second tab");
   console.log("PASS: two tabs open");
@@ -148,7 +148,7 @@ try {
   console.log("PASS: hidden selectors survive a reload");
 
   // The other tab is a different document: hiding must be per tab.
-  const other = pages().find((p) => p.url() === "about:blank");
+  const other = pages().find((p) => p.url().endsWith("/start.html"));
   if (!other) throw new Error("the blank tab disappeared");
   const otherH1 = await other.evaluate(() => document.querySelector("h1") !== null);
   if (otherH1) throw new Error("blank tab unexpectedly shows the fixture");

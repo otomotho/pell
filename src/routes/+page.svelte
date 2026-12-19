@@ -273,7 +273,12 @@
     }, 400);
   }
 
-  async function openTab(input = "about:blank", lazy = false, privateTab = false) {
+  /// The start page, served next to the app's own assets.
+  function startUrl(): string {
+    return new URL("start.html", location.href).href;
+  }
+
+  async function openTab(input = startUrl(), lazy = false, privateTab = false) {
     if (findOpen) closeFind();
     const info = await invoke<TabInfo>("open_tab", {
       input: lazy ? "about:blank" : input,
@@ -293,7 +298,7 @@
     activeId = info.id;
     extraIds = [];
     ratios = [];
-    address = input;
+    address = input.endsWith("/start.html") ? "" : input;
     scheduleSave();
   }
 
@@ -1075,7 +1080,8 @@
           ? { ...t, title: event.payload.title, url: t.loaded ? event.payload.url : t.url }
           : t,
       );
-      if (activeId === event.payload.id) address = event.payload.url;
+      if (activeId === event.payload.id)
+        address = event.payload.url.endsWith("/start.html") ? "" : event.payload.url;
       autoGroupTabs();
       // Only a finished page load is a visit: `tab-updated` fires on start too.
       // Private tabs leave no trace in the history.

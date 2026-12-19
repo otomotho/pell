@@ -246,7 +246,10 @@ fn normalize(input: &str) -> Result<tauri::Url, String> {
         return Err("empty address".into());
     }
     if let Ok(url) = tauri::Url::parse(trimmed) {
-        if matches!(url.scheme(), "http" | "https" | "about" | "file" | "chrome-extension") {
+        if matches!(
+            url.scheme(),
+            "http" | "https" | "about" | "file" | "chrome-extension" | "tauri"
+        ) {
             return Ok(url);
         }
     }
