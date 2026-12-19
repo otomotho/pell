@@ -14,11 +14,27 @@ use std::path::PathBuf;
 use engine::{ContentEngine, LayoutEntry, Rect, TabInfo, TabLayout, Tabs};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
-/// What comes back at launch: the tabs that were open and the one in front.
+/// A tab group as saved in the session. Tabs point at it by index.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SessionGroup {
+    pub name: String,
+    pub color: String,
+    pub collapsed: bool,
+}
+
+/// What comes back at launch: the tabs that were open, the one in front and
+/// the tab groups. `groups` and `tab_groups` default to empty so sessions
+/// written before groups existed still load.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Session {
     pub tabs: Vec<String>,
     pub active: Option<usize>,
+    #[serde(default)]
+    pub groups: Vec<SessionGroup>,
+    /// Group index per tab, `null` for an ungrouped tab, parallel to `tabs`.
+    #[serde(default, rename = "tabGroups")]
+    pub tab_groups: Vec<Option<usize>>,
 }
 
 fn app_data(app: &AppHandle) -> Result<PathBuf, String> {

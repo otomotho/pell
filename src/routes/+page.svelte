@@ -13,11 +13,21 @@
     loaded: boolean;
     discarded: boolean;
     lastUsed: number;
+    /// Tab group id, `null` when the tab is ungrouped.
+    groupId: number | null;
   };
+  type TabGroup = { id: number; name: string; color: string; collapsed: boolean };
   type TabInfo = { id: number; url: string; title: string; finished: boolean };
   type HistoryEntry = { url: string; title: string; at: number };
   type Rect = { x: number; y: number; width: number; height: number };
-  type Session = { tabs: string[]; active: number | null };
+  type SessionGroup = { name: string; color: string; collapsed: boolean };
+  type Session = {
+    tabs: string[];
+    active: number | null;
+    // Optional: sessions saved before tab groups existed have neither.
+    groups?: SessionGroup[];
+    tabGroups?: (number | null)[];
+  };
   type ExtensionEntry = {
     folder: string;
     path: string;
@@ -39,8 +49,15 @@
 
   const GAP = 6; // pixels left between panes for the divider
   const MIN_RATIO = 0.15;
+  const GROUP_COLORS = ["#5b8def", "#98c379", "#e5c07b", "#e06c75", "#c678dd", "#56b6c2"];
 
   let tabs: Tab[] = $state([]);
+  let groups: TabGroup[] = $state([]);
+  let nextGroupId = 1;
+  let editingGroupId: number | null = $state(null);
+  let editingGroupName = $state("");
+  // True while a saved session is being reopened: no save until it is complete.
+  let restoring = false;
   let activeId: number | null = $state(null);
   let address = $state("");
   let hideSelector = $state("");
@@ -165,10 +182,20 @@
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function scheduleSave() {
+    if (restoring) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const active = tabs.findIndex((t) => t.id === activeId);
-      const session: Session = { tabs: tabs.map((t) => t.url), active: active >= 0 ? active : null };
+      const session: Session = {
+        tabs: tabs.map((t) => t.url),
+        active: active >= 0 ? active : null,
+        groups: groups.map(({ name, color, collapsed }) => ({ name, color, collapsed })),
+        tabGroups: tabs.map((t) => {
+          if (t.groupId === null) return null;
+          const index = groups.findIndex((g) => g.id === t.groupId);
+          return index >= 0 ? index : null;
+        }),
+      };
       invoke("save_session", { session }).catch(console.error);
     }, 400);
   }
@@ -179,7 +206,7 @@
       input: lazy ? "about:blank" : input,
       rect: contentRect(),
     });
-    tabs.push({ ...info, url: input, loaded: !lazy, discarded: false, lastUsed: Date.now() });
+    tabs.push({ ...info, url: input, loaded: !lazy, discarded: false, lastUsed: Date.now(), groupId: null });
     activeId = info.id;
     extraIds = [];
     ratios = [];
@@ -190,6 +217,11 @@
   async function activate(id: number) {
     const tab = tabs.find((t) => t.id === id);
     if (!tab) return;
+    // The active tab must stay visible: expand its group when it is collapsed.
+    if (tab.groupId !== null) {
+      const group = groups.find((g) => g.id === tab.groupId);
+      if (group?.collapsed) group.collapsed = false;
+    }
     // A sleeping tab has no webview left: reopen it and take the new id.
     if (tab.discarded) {
       const info = await invoke<TabInfo>("open_tab", { input: tab.url, rect: contentRect() });
@@ -230,6 +262,8 @@
     // A sleeping tab is already gone from the engine.
     if (!closing?.discarded) await invoke("close_tab", { id });
     tabs = tabs.filter((t) => t.id !== id);
+    // A group with no tab left goes away.
+    groups = groups.filter((g) => tabs.some((t) => t.groupId === g.id));
     if (extraIds.includes(id)) {
       extraIds = extraIds.filter((other) => other !== id);
       ratios = equalRatios(extraIds.length + 1);
@@ -566,17 +600,140 @@
     await invoke("restart_app");
   }
 
+  // Tab groups: a group is a named, coloured bucket of tabs. Ungrouped tabs
+  // render first, then each group with its tabs (collapsible).
+
+  function makeGroup(name: string): TabGroup {
+    groups.push({
+      id: nextGroupId++,
+      name,
+      color: GROUP_COLORS[groups.length % GROUP_COLORS.length],
+      collapsed: false,
+    });
+    return groups[groups.length - 1];
+  }
+
+  function ungroupedTabs(): Tab[] {
+    return tabs.filter((t) => t.groupId === null || !groups.some((g) => g.id === t.groupId));
+  }
+
+  function tabsInGroup(groupId: number): Tab[] {
+    return tabs.filter((t) => t.groupId === groupId);
+  }
+
+  /// Tabs to render under a group header: all of them, or only the active one
+  /// while the group is collapsed, so the active tab never disappears.
+  function visibleGroupTabs(groupId: number): Tab[] {
+    const members = tabsInGroup(groupId);
+    const group = groups.find((g) => g.id === groupId);
+    if (!group?.collapsed) return members;
+    return members.filter((t) => t.id === activeId);
+  }
+
+  function newGroupFromActive() {
+    const tab = tabs.find((t) => t.id === activeId);
+    if (!tab) return;
+    const group = makeGroup(`Group ${groups.length + 1}`);
+    tab.groupId = group.id;
+    startRename(group);
+    scheduleSave();
+  }
+
+  function toggleGroup(groupId: number) {
+    const group = groups.find((g) => g.id === groupId);
+    if (!group) return;
+    group.collapsed = !group.collapsed;
+    scheduleSave();
+  }
+
+  function ungroup(groupId: number) {
+    for (const tab of tabs) if (tab.groupId === groupId) tab.groupId = null;
+    groups = groups.filter((g) => g.id !== groupId);
+    if (editingGroupId === groupId) editingGroupId = null;
+    scheduleSave();
+  }
+
+  function startRename(group: TabGroup) {
+    editingGroupId = group.id;
+    editingGroupName = group.name;
+  }
+
+  function commitRename() {
+    if (editingGroupId === null) return;
+    const group = groups.find((g) => g.id === editingGroupId);
+    if (group) {
+      const name = editingGroupName.trim();
+      if (name) group.name = name;
+    }
+    editingGroupId = null;
+    scheduleSave();
+  }
+
+  function cancelRename() {
+    editingGroupId = null;
+  }
+
+  function focusOnMount(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  function hostOf(url: string): string | null {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      return parsed.hostname.replace(/^www\./, "");
+    } catch {
+      return null;
+    }
+  }
+
+  /// One click: every web tab joins a group named after its hostname.
+  function groupBySite() {
+    for (const tab of tabs) {
+      const site = hostOf(tab.url);
+      if (!site) {
+        tab.groupId = null;
+        continue;
+      }
+      const existing = groups.find((g) => g.name.toLowerCase() === site.toLowerCase());
+      tab.groupId = (existing ?? makeGroup(site)).id;
+    }
+    // Manual groups that ended up empty are dropped.
+    groups = groups.filter((g) => tabs.some((t) => t.groupId === g.id));
+    scheduleSave();
+  }
+
   async function restoreSession() {
     const session = await invoke<Session | null>("load_session");
     if (!session || session.tabs.length === 0) {
       await openTab();
       return;
     }
-    for (const url of session.tabs) {
-      await openTab(url, true);
+    restoring = true;
+    try {
+      for (const url of session.tabs) {
+        await openTab(url, true);
+      }
+      groups = (session.groups ?? []).map((group) => ({
+        id: nextGroupId++,
+        name: group.name || "Group",
+        color: group.color || GROUP_COLORS[0],
+        collapsed: !!group.collapsed,
+      }));
+      const indices = session.tabGroups ?? [];
+      tabs = tabs.map((tab, index) => {
+        const groupIndex = indices[index];
+        if (groupIndex === null || groupIndex === undefined) return tab;
+        const group = groups[groupIndex];
+        return group ? { ...tab, groupId: group.id } : tab;
+      });
+      const index = Math.min(session.active ?? 0, tabs.length - 1);
+      await activate(tabs[index].id);
+    } finally {
+      restoring = false;
     }
-    const index = Math.min(session.active ?? 0, tabs.length - 1);
-    await activate(tabs[index].id);
+    scheduleSave();
   }
 
   function focusAddress() {
@@ -755,31 +912,82 @@
   });
 </script>
 
-{#snippet tabList()}
-  {#each tabs as tab (tab.id)}
-    <button
-      class="tab"
-      class:active={tab.id === activeId}
-      class:split={extraIds.includes(tab.id)}
-      class:sleeping={tab.discarded}
-      onclick={() => activate(tab.id)}
-      title={tab.discarded ? `${tab.url} (asleep)` : tab.url}
+{#snippet tabButton(tab: Tab)}
+  <button
+    class="tab"
+    class:active={tab.id === activeId}
+    class:split={extraIds.includes(tab.id)}
+    class:sleeping={tab.discarded}
+    onclick={() => activate(tab.id)}
+    title={tab.discarded ? `${tab.url} (asleep)` : tab.url}
+  >
+    {#if tab.discarded}<span class="zzz">💤</span>{/if}
+    <span class="title">{tab.title || "New tab"}</span>
+    <span
+      class="close"
+      role="button"
+      tabindex="0"
+      onclick={(e) => {
+        e.stopPropagation();
+        closeTab(tab.id);
+      }}
+      onkeydown={(e) => e.key === "Enter" && closeTab(tab.id)}
     >
-      {#if tab.discarded}<span class="zzz">💤</span>{/if}
-      <span class="title">{tab.title || "New tab"}</span>
-      <span
-        class="close"
-        role="button"
-        tabindex="0"
-        onclick={(e) => {
-          e.stopPropagation();
-          closeTab(tab.id);
+      ×
+    </span>
+  </button>
+{/snippet}
+
+{#snippet groupHeader(group: TabGroup)}
+  <div class="group-head" style="--group-color: {group.color}">
+    <button
+      class="group-toggle"
+      type="button"
+      onclick={() => toggleGroup(group.id)}
+      title={group.collapsed ? "Expand group" : "Collapse group"}
+    >{group.collapsed ? "▸" : "▾"}</button>
+    <span class="group-dot" style="background: {group.color}"></span>
+    {#if editingGroupId === group.id}
+      <input
+        class="group-rename"
+        bind:value={editingGroupName}
+        use:focusOnMount
+        spellcheck="false"
+        onkeydown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitRename();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            cancelRename();
+          }
         }}
-        onkeydown={(e) => e.key === "Enter" && closeTab(tab.id)}
-      >
-        ×
-      </span>
-    </button>
+        onblur={commitRename}
+      />
+    {:else}
+      <button class="group-name" type="button" onclick={() => toggleGroup(group.id)}>{group.name}</button>
+    {/if}
+    <span class="group-count">{tabsInGroup(group.id).length}</span>
+    <button class="group-action" type="button" onclick={() => startRename(group)} title="Rename group">✎</button>
+    <button class="group-action" type="button" onclick={() => ungroup(group.id)} title="Ungroup">×</button>
+  </div>
+{/snippet}
+
+{#snippet tabList()}
+  {#each ungroupedTabs() as tab (tab.id)}
+    {@render tabButton(tab)}
+  {/each}
+  {#each groups as group (group.id)}
+    <div class="group" style="--group-color: {group.color}">
+      {@render groupHeader(group)}
+      {#if visibleGroupTabs(group.id).length > 0}
+        <div class="group-tabs">
+          {#each visibleGroupTabs(group.id) as tab (tab.id)}
+            {@render tabButton(tab)}
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/each}
   <button id="new-tab" class="new" onclick={() => openTab()} title="New tab">+</button>
 {/snippet}
@@ -849,6 +1057,8 @@
         <button id="split" type="button" onclick={toggleSplit} disabled={activeId === null || tabs.length < 2} title="Split view">▥</button>
         <button id="add-pane" type="button" onclick={addPane} disabled={extraIds.length === 0 || extraIds.length >= 3} title="Add a pane">＋</button>
         <button id="sidebar" type="button" onclick={() => (sidebar = !sidebar)} title="Tabs on the side">▤</button>
+        <button id="new-group" type="button" onclick={newGroupFromActive} disabled={activeId === null} title="New group from the active tab">⊞</button>
+        <button id="group-by-site" type="button" onclick={groupBySite} disabled={tabs.length < 2} title="Group tabs by site">⧉</button>
         <button id="extensions-toggle" type="button" onclick={toggleExtensions} title="Extensions">Ext</button>
         <button
           id="bookmark-page"
@@ -1105,7 +1315,7 @@
 
   .tabs {
     display: flex;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 2px;
     padding: 4px 4px 0;
     background: #141417;
@@ -1177,6 +1387,88 @@
     color: #b9b9c0;
     font-size: 16px;
     cursor: pointer;
+  }
+
+  /* Tab groups: header above its tabs, horizontal in the top strip and
+     vertical in the side panel. */
+  .group {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 4px;
+    border-left: 2px solid var(--group-color, #5b8def);
+  }
+
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 2px 2px 4px;
+    color: #b9b9c0;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .group-toggle,
+  .group-name,
+  .group-action {
+    padding: 1px 4px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .group-toggle:hover,
+  .group-name:hover,
+  .group-action:hover {
+    background: #26262c;
+  }
+
+  .group-name {
+    max-width: 130px;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .group-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  .group-count {
+    color: #77777f;
+  }
+
+  .group-rename {
+    width: 110px;
+    padding: 1px 4px;
+    border: 1px solid #5b8def;
+    border-radius: 4px;
+    background: #101014;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .group-tabs {
+    display: flex;
+    flex-direction: row;
+    gap: 2px;
+  }
+
+  .side .group {
+    width: 100%;
+  }
+
+  .side .group-tabs {
+    flex-direction: column;
   }
 
   .bar {

@@ -53,6 +53,8 @@ pnpm test:smoke       # CDP end-to-end test, see below
   same list.
 - Sessions are saved to `%APPDATA%\app.search.windows\session.json` (atomic write),
   and restored lazily: only the active tab loads, the others wait for a click.
+  The session also keeps the tab groups (`groups` plus a per-tab `tabGroups`
+  index); both are optional in the JSON, so old session files still load.
 - History and bookmarks live next to it in `history.json` and `bookmarks.json`.
   The chrome records a visit when a content tab finishes loading
   (`tab-updated` with `finished: true`, http/https only). History panel:
@@ -71,6 +73,19 @@ pnpm test:smoke       # CDP end-to-end test, see below
   left (`0x8007139F`), which strands the browser. The visible tab always stays alive.
 - `TrySuspend` (the Sleep button) keeps the page's state but does not release measurable memory;
   discard is what frees it.
+
+## Tab groups
+
+- A group is `{ id, name, color, collapsed }` kept in `groups` ($state in the chrome);
+  each tab has a `groupId` (`null` = ungrouped). Group ids are local to the chrome;
+  the session stores groups as an array and tabs by index (`tabGroups`).
+- The top strip and the side panel share the `tabList` snippet: ungrouped tabs
+  first, then each group's header (colour, name, collapse, rename, ungroup) over
+  its tabs. `group-tabs` is a row in the top strip and a column in the side panel.
+- Toolbar: `⊞` puts the active tab in a new group, `⧉` groups every tab by
+  hostname (one group per site, named after it, `www.` dropped).
+- A collapsed group still shows its active tab; activating a tab expands its group.
+- Empty groups are removed when their last tab closes or leaves.
 
 ## Invariants
 
