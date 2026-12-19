@@ -440,6 +440,9 @@ impl ContentEngine for TauriEngine {
         let download_app = app.clone();
         let downloads = self.downloads.clone();
         let builder = WebviewBuilder::new(&label, WebviewUrl::External(initial))
+            // The chrome keeps the focus (the address bar after Ctrl+T):
+            // clicking in the page gives it back.
+            .focused(false)
             // target=_blank and window.open: deny the OS window, let the
             // chrome open a tab instead. Runs on the main thread, so the
             // event is emitted from the async runtime.

@@ -11,3 +11,4 @@ vite.config.ts.timestamp-*
 tauri-dev.log
 
 .worktrees
+tauri-*.log
