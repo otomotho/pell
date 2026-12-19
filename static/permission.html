@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Permission probe</title>
+  </head>
+  <body>
+    <h1>Permission probe</h1>
+    <button id="ask-notifications" onclick="askNotifications()">Ask for notifications</button>
+    <button id="ask-geolocation" onclick="askGeolocation()">Ask for location</button>
+    <p id="result">nothing asked yet</p>
+    <script>
+      function report(kind, value) {
+        document.getElementById("result").dataset[kind] = value;
+        document.getElementById("result").textContent = kind + ": " + value;
+      }
+      function askNotifications() {
+        Notification.requestPermission().then((value) => report("notifications", value));
+      }
+      function askGeolocation() {
+        navigator.geolocation.getCurrentPosition(
+          () => report("geolocation", "granted"),
+          (error) => report("geolocation", "error " + error.message),
+        );
+      }
+    </script>
+  </body>
+</html>

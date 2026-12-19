@@ -38,7 +38,9 @@
     popup: string | null;
   };
   type Pane = { id: number; rect: Rect };
+  type Divider = { position: number; vertical: boolean };
   type NewWindowRequest = { tab: number; url: string };
+  type PermissionAsk = { id: number; tab: number; origin: string; kind: string };
   type FindResult = { tab: number; count: number; active: number };
   type DownloadEntry = {
     id: number;
@@ -81,9 +83,14 @@
   let memory = $state(0);
   let budget = $state(Number(localStorage.getItem("memory-budget") ?? 0));
 
-  // Split view: the active page plus up to three more, with their widths.
-  let extraIds: number[] = $state([]);
+  // Split view: the panes on screen, in order, and how they are arranged.
+  let paneIds: number[] = $state([]);
   let ratios: number[] = $state([]);
+  let splitColumn = $state(false);
+  // Where a dragged tab would land.
+  let dropZone: "left" | "right" | "top" | "bottom" | "center" | null = $state(null);
+  // The tab context menu.
+  let tabMenu: { x: number; y: number; tabId: number } | null = $state(null);
 
   let showExtensions = $state(false);
   let extensionEntries: ExtensionEntry[] = $state([]);
@@ -165,6 +172,12 @@
   let suggestionsOpen = $state(false);
   let currentBookmarked = $state(false);
 
+  // The permission bubble, and what was remembered per site and kind.
+  let permission: PermissionAsk | null = $state(null);
+  let permissionPolicy: Record<string, "allow" | "block"> = $state(
+    JSON.parse(localStorage.getItem("permission-policy") ?? "{}"),
+  );
+
   // Find bar, driven by WebView2's find session in the active tab.
   let findOpen = $state(false);
   let findQuery = $state("");
@@ -194,7 +207,7 @@
   }
 
   function visibleIds(): number[] {
-    return activeId === null ? [] : [activeId, ...extraIds];
+    return paneIds.filter((id) => tabs.some((tab) => tab.id === id));
   }
 
   function equalRatios(n: number): number[] {
@@ -209,30 +222,28 @@
     return result;
   }
 
-  function layoutModel(): { panes: Pane[]; dividers: number[] } {
+  function layoutModel(): { panes: Pane[]; dividers: Divider[] } {
     const ids = visibleIds();
     if (ids.length === 0) return { panes: [], dividers: [] };
     const r = hostRect;
     if (ids.length === 1) return { panes: [{ id: ids[0], rect: r }], dividers: [] };
-    const total = r.width - GAP * (ids.length - 1);
-    const paneWidths = widths(total, ids.length);
+    const total = (splitColumn ? r.height : r.width) - GAP * (ids.length - 1);
+    const sizes = widths(total, ids.length);
     const panes: Pane[] = [];
-    const dividers: number[] = [];
-    let x = r.x;
+    const dividers: Divider[] = [];
+    let offset = splitColumn ? r.y : r.x;
     ids.forEach((id, i) => {
+      const length = Math.max(1, Math.round(sizes[i]));
       panes.push({
         id,
-        rect: {
-          x: Math.round(x),
-          y: r.y,
-          width: Math.max(1, Math.round(paneWidths[i])),
-          height: r.height,
-        },
+        rect: splitColumn
+          ? { x: r.x, y: Math.round(offset), width: r.width, height: length }
+          : { x: Math.round(offset), y: r.y, width: length, height: r.height },
       });
-      x += paneWidths[i];
+      offset += sizes[i];
       if (i < ids.length - 1) {
-        dividers.push(x);
-        x += GAP;
+        dividers.push({ position: offset, vertical: !splitColumn });
+        offset += GAP;
       }
     });
     return { panes, dividers };
@@ -241,7 +252,7 @@
   const model = $derived(layoutModel());
 
   async function applyLayout() {
-    if (activeId === null) return;
+    if (paneIds.length === 0) return;
     const entries = model.panes.filter((pane) => !tabs.find((t) => t.id === pane.id)?.discarded);
     await invoke("apply_layout", { entries });
   }
@@ -296,7 +307,7 @@
     });
     autoGroupTabs();
     activeId = info.id;
-    extraIds = [];
+    paneIds = [info.id];
     ratios = [];
     address = input.endsWith("/start.html") ? "" : input;
     scheduleSave();
@@ -324,8 +335,8 @@
       return;
     }
     if (findOpen && id !== activeId) closeFind();
-    if (extraIds.includes(id) || id !== activeId) {
-      extraIds = [];
+    if (!paneIds.includes(id)) {
+      paneIds = [id];
       ratios = [];
     }
     activeId = id;
@@ -352,13 +363,14 @@
     tabs = tabs.filter((t) => t.id !== id);
     // A group with no tab left goes away.
     groups = groups.filter((g) => tabs.some((t) => t.groupId === g.id));
-    if (extraIds.includes(id)) {
-      extraIds = extraIds.filter((other) => other !== id);
-      ratios = equalRatios(extraIds.length + 1);
+    if (paneIds.includes(id)) {
+      paneIds = paneIds.filter((other) => other !== id);
+      ratios = equalRatios(paneIds.length);
     }
     if (activeId === id) {
       activeId = null;
-      if (tabs.length > 0) await activate(tabs[tabs.length - 1].id);
+      if (paneIds[0] !== undefined) await activate(paneIds[0]);
+      else if (tabs.length > 0) await activate(tabs[tabs.length - 1].id);
     }
     // The last private tab closed: erase what it left on disk.
     if (!tabs.some((t) => t.private)) {
@@ -370,13 +382,13 @@
 
   async function toggleSplit() {
     if (activeId === null) return;
-    if (extraIds.length > 0) {
-      extraIds = [];
+    if (paneIds.length > 1) {
+      paneIds = [activeId];
       ratios = [];
     } else {
       const other = tabs.find((t) => t.id !== activeId);
       if (!other) return;
-      extraIds = [other.id];
+      paneIds = [activeId, other.id];
       ratios = equalRatios(2);
     }
     await invoke("activate_tab", { id: activeId, rect: contentRect() });
@@ -384,20 +396,20 @@
   }
 
   async function addPane() {
-    if (activeId === null || extraIds.length >= 3) return;
-    const next = tabs.find((t) => t.id !== activeId && !extraIds.includes(t.id));
+    if (activeId === null || paneIds.length >= 4) return;
+    const next = tabs.find((t) => !paneIds.includes(t.id));
     if (!next) return;
-    const count = extraIds.length + 1;
+    const count = paneIds.length;
     const kept = ratios.length === count ? ratios.map((ratio) => (ratio * count) / (count + 1)) : [];
-    extraIds = [...extraIds, next.id];
+    paneIds = [...paneIds, next.id];
     ratios = [...(kept.length === count ? kept : equalRatios(count + 1)), 1 / (count + 1)];
     await applyLayout();
   }
 
-  let drag: { index: number; startX: number; startRatios: number[] } | null = null;
+  let drag: { index: number; start: number; startRatios: number[]; vertical: boolean } | null = null;
 
-  function startDrag(event: PointerEvent, index: number) {
-    drag = { index, startX: event.clientX, startRatios: [...ratios] };
+  function startDrag(event: PointerEvent, index: number, vertical: boolean) {
+    drag = { index, start: vertical ? event.clientX : event.clientY, startRatios: [...ratios], vertical };
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   }
 
@@ -405,11 +417,23 @@
     if (!drag) return;
     const count = visibleIds().length;
     if (count < 2) return;
-    const total = hostRect.width - GAP * (count - 1);
-    const delta = (event.clientX - drag.startX) / total;
+    const total = (drag.vertical ? hostRect.width : hostRect.height) - GAP * (count - 1);
+    const delta = ((drag.vertical ? event.clientX : event.clientY) - drag.start) / total;
     const next = [...drag.startRatios];
     const left = next[drag.index] + delta;
     const right = next[drag.index + 1] - delta;
+    const index = drag.index;
+    // Dragged to the edge: let that pane go.
+    if (right < 0.06) {
+      drag = null;
+      detachPane(index + 1).catch(console.error);
+      return;
+    }
+    if (left < 0.06) {
+      drag = null;
+      detachPane(index).catch(console.error);
+      return;
+    }
     if (left < MIN_RATIO || right < MIN_RATIO) return;
     next[drag.index] = left;
     next[drag.index + 1] = right;
@@ -419,6 +443,87 @@
 
   function endDrag() {
     drag = null;
+  }
+
+  /// Takes one pane out of the split.
+  async function detachPane(index: number) {
+    const id = visibleIds()[index];
+    if (id === undefined) return;
+    paneIds = paneIds.filter((pane) => pane !== id);
+    if (activeId === id) {
+      activeId = null;
+      if (paneIds[0] !== undefined) await activate(paneIds[0]);
+    }
+    ratios = equalRatios(paneIds.length);
+    await applyLayout();
+  }
+
+  /// Where a tab dropped on the page should go.
+  function zoneAt(event: DragEvent): "left" | "right" | "top" | "bottom" | "center" {
+    const r = contentRect();
+    const x = (event.clientX - r.x) / r.width;
+    const y = (event.clientY - r.y) / r.height;
+    if (x < 0.2) return "left";
+    if (x > 0.8) return "right";
+    if (y < 0.2) return "top";
+    if (y > 0.8) return "bottom";
+    return "center";
+  }
+
+  function dragOver(event: DragEvent) {
+    if (!event.dataTransfer?.types.includes("application/x-pell-tab")) return;
+    event.preventDefault();
+    dropZone = zoneAt(event);
+  }
+
+  function dragLeave() {
+    dropZone = null;
+  }
+
+  async function dropTab(event: DragEvent) {
+    event.preventDefault();
+    const id = Number(event.dataTransfer?.getData("application/x-pell-tab"));
+    const zone = dropZone;
+    dropZone = null;
+    if (!id || !zone) return;
+    await placeTab(id, zone);
+  }
+
+  /// Puts a tab in the split, on the asked side (or just activates it).
+  async function placeTab(id: number, zone: "left" | "right" | "top" | "bottom" | "center") {
+    if (zone === "center") {
+      await activate(id);
+      return;
+    }
+    splitColumn = zone === "top" || zone === "bottom";
+    if (!paneIds.includes(id)) {
+      const at = zone === "left" || zone === "top" ? 0 : paneIds.length;
+      const next = [...paneIds];
+      next.splice(at, 0, id);
+      paneIds = next.slice(0, 4);
+      ratios = equalRatios(paneIds.length);
+    }
+    await activate(id);
+  }
+
+  function tabMenuAt(event: MouseEvent, id: number) {
+    event.preventDefault();
+    tabMenu = { x: event.clientX, y: event.clientY, tabId: id };
+  }
+
+  /// Runs a context-menu action on the tab the menu was opened for.
+  function runMenu(action: (id: number) => void | Promise<void>) {
+    if (!tabMenu) return;
+    const id = tabMenu.tabId;
+    tabMenu = null;
+    Promise.resolve(action(id)).catch(console.error);
+  }
+
+  async function closeOthers(id: number) {
+    for (const tab of [...tabs]) {
+      if (tab.id !== id) await closeTab(tab.id);
+    }
+    await activate(id);
   }
 
   async function navigate(input: string) {
@@ -855,6 +960,17 @@
     scheduleSave();
   }
 
+  async function answerPermission(allow: boolean, remember: boolean) {
+    if (!permission) return;
+    if (remember) {
+      permissionPolicy[`${permission.origin}|${permission.kind}`] = allow ? "allow" : "block";
+      localStorage.setItem("permission-policy", JSON.stringify(permissionPolicy));
+    }
+    const id = permission.id;
+    permission = null;
+    await invoke("resolve_permission", { id, allow });
+  }
+
   async function restoreSession() {
     const session = await invoke<Session | null>("load_session");
     if (!session || session.tabs.length === 0) {
@@ -1113,6 +1229,19 @@
       if (index >= 0) downloads[index] = item;
       else downloads = [item, ...downloads];
     });
+    // A site asks for camera, notifications...: answer silently if the choice
+    // was remembered, otherwise show the bubble.
+    const stopPermissions = listen<PermissionAsk>("permission-request", (event) => {
+      const request = event.payload;
+      const decision = permissionPolicy[`${request.origin}|${request.kind}`];
+      if (decision) {
+        invoke("resolve_permission", { id: request.id, allow: decision === "allow" }).catch(
+          console.error,
+        );
+        return;
+      }
+      permission = request;
+    });
 
     return () => {
       observer.disconnect();
@@ -1124,6 +1253,7 @@
       stopNewWindows.then((unlisten) => unlisten());
       stopFindResults.then((unlisten) => unlisten());
       stopDownloads.then((unlisten) => unlisten());
+      stopPermissions.then((unlisten) => unlisten());
     };
   });
 </script>
@@ -1132,9 +1262,15 @@
   <button
     class="tab"
     class:active={tab.id === activeId}
-    class:split={extraIds.includes(tab.id)}
+    class:split={paneIds.includes(tab.id)}
     class:sleeping={tab.discarded}
     class:private={tab.private}
+    draggable="true"
+    ondragstart={(e) => {
+      e.dataTransfer?.setData("application/x-pell-tab", String(tab.id));
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    }}
+    oncontextmenu={(e) => tabMenuAt(e, tab.id)}
     onclick={() => activate(tab.id)}
     onmousedown={(e) => {
       if (e.button === 1) e.preventDefault();
@@ -1257,6 +1393,26 @@
     </div>
   {/if}
 
+  {#if tabMenu}
+    <div
+      class="context-backdrop"
+      role="presentation"
+      onclick={() => (tabMenu = null)}
+      onkeydown={(e) => e.key === "Escape" && (tabMenu = null)}
+    >
+      <div class="context" role="menu" tabindex="-1" style="left:{tabMenu.x}px; top:{tabMenu.y}px">
+        <button type="button" onclick={() => runMenu((id) => placeTab(id, "left"))}>Split left</button>
+        <button type="button" onclick={() => runMenu((id) => placeTab(id, "right"))}>Split right</button>
+        <button type="button" onclick={() => runMenu((id) => placeTab(id, "top"))}>Split above</button>
+        <button type="button" onclick={() => runMenu((id) => placeTab(id, "bottom"))}>Split below</button>
+        <hr />
+        <button type="button" onclick={() => runMenu((id) => activate(id))}>Focus</button>
+        <button type="button" onclick={() => runMenu((id) => closeTab(id))}>Close</button>
+        <button type="button" onclick={() => runMenu((id) => closeOthers(id))}>Close others</button>
+      </div>
+    </div>
+  {/if}
+
   {#if !sidebar}
     <nav class="tabs">{@render tabList()}</nav>
   {/if}
@@ -1351,7 +1507,7 @@
             <button id="sleep" type="button" onclick={sleep} disabled={activeId === null}>Sleep</button>
             <button id="sleep-rest" type="button" onclick={sleepTheRest} disabled={tabs.length < 2}>Sleep rest</button>
             <button id="split" type="button" onclick={toggleSplit} disabled={activeId === null || tabs.length < 2}>Split</button>
-            <button id="add-pane" type="button" onclick={addPane} disabled={extraIds.length === 0 || extraIds.length >= 3}>Add pane</button>
+            <button id="add-pane" type="button" onclick={addPane} disabled={paneIds.length < 2 || paneIds.length >= 4}>Add pane</button>
             <button id="sidebar" type="button" class:on={sidebar} onclick={() => { sidebar = !sidebar; localStorage.setItem("sidebar", sidebar ? "1" : "0"); }}>Sidebar</button>
           </div>
           <div class="menu-row">
@@ -1397,7 +1553,7 @@
           <div class="menu-row info">
             <span id="blocked">Ads blocked: {blocked}</span>
             <span id="memory" title="Memory used by Pell">{Math.round(memory / 1024 / 1024)} MB</span>
-            {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
+            {#if paneIds.length > 1}<span id="panes">{paneIds.length} panes</span>{/if}
             {#if updateMessage}<span id="update-status">{updateMessage}</span>{/if}
           </div>
           <div class="menu-row shortcuts">
@@ -1413,6 +1569,19 @@
         </div>
       {/if}
       </div>
+
+      {#if permission}
+        <div class="permission" role="alertdialog" aria-label="Site permission">
+          <span class="permission-site">{permission.origin}</span>
+          <span>wants to use <strong>{permission.kind}</strong></span>
+          <span class="permission-actions">
+            <button id="permission-allow" type="button" onclick={() => answerPermission(true, false)}>Allow</button>
+            <button id="permission-block" type="button" onclick={() => answerPermission(false, false)}>Block</button>
+            <button id="permission-always" type="button" onclick={() => answerPermission(true, true)}>Always allow</button>
+            <button id="permission-never" type="button" onclick={() => answerPermission(false, true)}>Always block</button>
+          </span>
+        </div>
+      {/if}
 
       {#if findOpen}
         <div class="find">
@@ -1564,18 +1733,32 @@
         </section>
       {/if}
 
-      <div class="content" bind:this={host}>
+      <div
+        class="content"
+        role="tabpanel"
+        tabindex="-1"
+        bind:this={host}
+        ondragover={dragOver}
+        ondragleave={dragLeave}
+        ondrop={dropTab}
+      >
         {#each model.dividers as divider, index (index)}
           <div
             class="divider"
-            style:left="{divider - hostRect.x - GAP / 2}px"
-            onpointerdown={(e) => startDrag(e, index)}
+            class:vertical={divider.vertical}
+            style={divider.vertical
+              ? `left:${divider.position - hostRect.x - GAP / 2}px`
+              : `top:${divider.position - hostRect.y - GAP / 2}px`}
+            onpointerdown={(e) => startDrag(e, index, divider.vertical)}
             onpointermove={moveDrag}
             onpointerup={endDrag}
             role="separator"
-            aria-orientation="vertical"
+            aria-orientation={divider.vertical ? "vertical" : "horizontal"}
           ></div>
         {/each}
+        {#if dropZone}
+          <div class="drop-zone {dropZone}"></div>
+        {/if}
         {#if activeId === null}
           <p class="empty">No tab open.</p>
         {/if}
@@ -1918,6 +2101,46 @@
     justify-content: space-between;
     color: #77777f;
     font-size: 11px;
+  }
+
+  .permission {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 10px 0;
+    padding: 8px 12px;
+    background: #141417;
+    border: 1px solid #5b8def;
+    border-radius: 10px;
+    box-shadow: 0 10px 30px #0008;
+    font-size: 13px;
+    animation: menu-in 0.14s ease-out;
+  }
+
+  .permission-site {
+    font-weight: 600;
+    color: #eef0ff;
+  }
+
+  .permission-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .permission-actions button {
+    padding: 4px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: #26262c;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .permission-actions button:first-child {
+    border-color: #5b8def;
+    color: #9da1f2;
   }
 
   .menu-row.shortcuts {
@@ -2361,17 +2584,100 @@
 
   .divider {
     position: absolute;
+    background: transparent;
+    z-index: 10;
+    transition: background 0.12s;
+  }
+
+  .divider.vertical {
     top: 0;
     bottom: 0;
     width: 6px;
     cursor: col-resize;
-    background: transparent;
-    z-index: 10;
+  }
+
+  .divider:not(.vertical) {
+    left: 0;
+    right: 0;
+    height: 6px;
+    cursor: row-resize;
   }
 
   .divider:hover,
   .divider:active {
     background: #5b8def66;
+  }
+
+  .drop-zone {
+    position: absolute;
+    z-index: 5;
+    border: 2px dashed #5b8def;
+    background: #5b8def22;
+    pointer-events: none;
+  }
+
+  .drop-zone.left {
+    inset: 0 auto 0 0;
+    width: 30%;
+  }
+
+  .drop-zone.right {
+    inset: 0 0 0 auto;
+    width: 30%;
+  }
+
+  .drop-zone.top {
+    inset: 0 0 auto 0;
+    height: 30%;
+  }
+
+  .drop-zone.bottom {
+    inset: auto 0 0 0;
+    height: 30%;
+  }
+
+  .drop-zone.center {
+    inset: 30%;
+  }
+
+  .context-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+  }
+
+  .context {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    min-width: 160px;
+    padding: 4px;
+    background: #141417;
+    border: 1px solid #2f2f36;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px #000a;
+  }
+
+  .context button {
+    padding: 6px 10px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .context button:hover {
+    background: #26262c;
+  }
+
+  .context hr {
+    margin: 4px 6px;
+    border: none;
+    border-top: 1px solid #26262c;
   }
 
   .switcher-backdrop {

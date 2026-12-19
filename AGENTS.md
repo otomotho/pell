@@ -96,6 +96,16 @@ pnpm test:smoke       # CDP end-to-end test, see below
 - The private profile's storage is only written to disk when WebView2 flushes
   it; do not conclude "not isolated" from a missing leveldb key.
 
+## Split view and permissions
+
+- The chrome keeps `paneIds` (ordered panes, the active tab is one of them), `ratios` and
+  `splitColumn` (side by side or stacked). A tab can join the split by drag and drop on the
+  content area (left / right / top / bottom zones), from the tab's right-click menu, or with the
+  Split / Add pane buttons. Dragging a divider to the edge removes that pane.
+- Permission requests come from WebView2 (`PermissionRequested`) with a deferral: `engine.rs`
+  holds the request, emits `permission-request`, and `resolve_permission` answers it on the UI
+  thread. The chrome shows a bubble and remembers per-site choices in localStorage.
+
 ## Invariants
 
 - The chrome never touches a web engine directly; everything goes through

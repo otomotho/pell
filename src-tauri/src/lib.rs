@@ -226,6 +226,19 @@ async fn tab_playing_audio(tabs: State<'_, Tabs>, id: u32) -> Result<bool, Strin
 }
 
 #[tauri::command]
+async fn resolve_permission(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    id: u32,
+    allow: bool,
+) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .resolve_permission(&app, id, allow)
+}
+
+#[tauri::command]
 async fn memory_usage() -> Result<u64, String> {
     memory::private_bytes()
 }
@@ -461,6 +474,7 @@ pub fn run() {    tauri::Builder::default()
             blocked_count,
             discard_tab,
             tab_playing_audio,
+            resolve_permission,
             memory_usage,
             wipe_private_profile,
             extension_entries,

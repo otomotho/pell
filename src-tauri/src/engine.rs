@@ -14,6 +14,7 @@ use tauri::{
 };
 
 use crate::blocker::Blocker;
+use crate::com;
 
 #[cfg(windows)]
 use windows_core::Interface;
@@ -54,6 +55,28 @@ pub struct TabLayout {
     pub visible: bool,
     pub suspended: bool,
 }
+
+/// A permission a site asked for, waiting for the user's answer.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PermissionRequest {
+    pub id: u32,
+    pub tab: TabId,
+    pub origin: String,
+    pub kind: String,
+}
+
+/// A permission request held open while the bubble is shown.
+struct WaitingPermission {
+    deferer: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+    args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
+}
+
+// WebView2 interfaces are apartment-bound, not thread-safe. This one is only
+// ever touched from the main thread (see `resolve_permission`); moving it into
+// the shared map is what `Send` is for here.
+unsafe impl Send for WaitingPermission {}
+
+type PendingPermissions = std::sync::Arc<Mutex<HashMap<u32, WaitingPermission>>>;
 
 /// A `target=_blank` link or `window.open` call: the chrome opens it as a tab.
 #[derive(Clone, Debug, serde::Serialize)]
@@ -160,6 +183,8 @@ pub struct TauriEngine {
     /// WebView2 user data folder for private tabs, wiped at startup.
     private_profile: PathBuf,
     blocker: Blocker,
+    permissions: PendingPermissions,
+    next_permission: Arc<AtomicU32>,
 }
 
 impl TauriEngine {
@@ -178,7 +203,27 @@ impl TauriEngine {
             extensions,
             private_profile,
             blocker: Blocker::default(),
+            permissions: PendingPermissions::default(),
+            next_permission: Arc::new(AtomicU32::new(1)),
         }
+    }
+
+    /// Answers a pending permission request (the bubble's buttons).
+    pub fn resolve_permission(
+        &mut self,
+        app: &AppHandle,
+        id: u32,
+        allow: bool,
+    ) -> Result<(), String> {
+        let waiting = self
+            .permissions
+            .lock()
+            .map_err(|_| "permissions lock poisoned")?
+            .remove(&id)
+            .ok_or("no such permission request")?;
+        // The WebView2 objects belong to the UI thread.
+        app.run_on_main_thread(move || complete_permission(waiting, allow))
+            .map_err(|e| e.to_string())
     }
 
     pub fn blocked(&self) -> u32 {
@@ -204,6 +249,43 @@ impl TauriEngine {
             .map_err(|e| e.to_string())?;
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| "audio state timed out".to_string())
+    }
+
+    /// Holds every permission request open and asks the chrome about it.
+    fn watch_permissions(&self, webview: &Webview, tab: TabId, app: &AppHandle) {
+        let permissions = self.permissions.clone();
+        let next = self.next_permission.clone();
+        let app = app.clone();
+        let _ = webview.with_webview(move |wv| unsafe {
+            let controller = wv.controller();
+            let Ok(core) = controller.CoreWebView2() else {
+                return;
+            };
+            let handler = webview2_com::PermissionRequestedEventHandler::create(Box::new(
+                move |_sender, args: Option<
+                    webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
+                >| {
+                    let Some(args) = args else { return Ok(()) };
+                    let origin = com::get(|p| args.Uri(p));
+                    let mut kind = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+                    let _ = args.PermissionKind(&mut kind);
+                    let Ok(deferer) = args.GetDeferral() else { return Ok(()) };
+                    let id = next.fetch_add(1, Ordering::Relaxed);
+                    if let Ok(mut map) = permissions.lock() {
+                        map.insert(id, WaitingPermission { deferer, args: args.clone() });
+                    }
+                    // The handler runs on the main thread: emit elsewhere.
+                    let app = app.clone();
+                    let kind = permission_name(kind).to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = app.emit("permission-request", PermissionRequest { id, tab, origin, kind });
+                    });
+                    Ok(())
+                },
+            ));
+            let mut token = 0;
+            let _ = core.add_PermissionRequested(&handler, &mut token);
+        });
     }
 
     /// Runs a navigation command (back, forward, reload) on a tab.
@@ -428,6 +510,7 @@ impl ContentEngine for TauriEngine {
             .map_err(|e| e.to_string())?;
 
         self.blocker.install(&webview, id, app.clone())?;
+        self.watch_permissions(&webview, id, app);
 
         if extension_page {
             navigate_when_ready(webview.clone(), url.clone());
@@ -728,6 +811,49 @@ fn set_memory_level(webview: &Webview, low: bool) -> Result<(), String> {
     #[cfg(not(windows))]
     let _ = (webview, low);
     Ok(())
+}
+
+/// Completes a held permission request. Must run on the UI thread.
+fn complete_permission(waiting: WaitingPermission, allow: bool) {
+    unsafe {
+        let allow_state =
+            webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_STATE_ALLOW;
+        let deny_state =
+            webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_STATE_DENY;
+        let _ = waiting
+            .args
+            .SetState(if allow { allow_state } else { deny_state });
+        let _ = waiting.deferer.Complete();
+    }
+}
+
+/// Human name of a WebView2 permission kind.
+fn permission_name(
+    kind: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_KIND,
+) -> &'static str {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS,
+    };
+    if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
+        "microphone"
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA {
+        "camera"
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION {
+        "geolocation"
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS {
+        "notifications"
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
+        "clipboard"
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY {
+        "autoplay"
+    } else if kind == COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS {
+        "sensors"
+    } else {
+        "other"
+    }
 }
 
 /// Asks WebView2 to resume a tab suspended with `TrySuspend`.
