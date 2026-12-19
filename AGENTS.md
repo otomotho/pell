@@ -178,9 +178,10 @@ It needs an interactive desktop session, so it runs manually, never in CI.
   compatible with newer pnpm).
 - Updater: `tauri-plugin-updater` + `tauri-plugin-process` (relaunch), wired in
   `lib.rs`, permissions in `capabilities/default.json`, UI in
-  `src/routes/+page.svelte`. The endpoint and public key in
-  `plugins.updater` are placeholders until real keys are generated. Key
-  generation, secrets and hosting are documented in `README.md`.
+  `src/routes/+page.svelte`. The public key is set in `plugins.updater`; the
+  private key is `%USERPROFILE%\.tauri\pell.key` and must never be committed.
+  The endpoint is this repository's release `latest.json`. Key handling and
+  hosting are documented in `README.md`.
 - The tag version must match `src-tauri/tauri.conf.json`.
 
 ## Playbook
