@@ -18,14 +18,16 @@ const FIXTURE = "http://localhost:1420/fixture.html";
 const browser = await (async () => {
   // The first debug build in CI can take several minutes.
   const deadline = Date.now() + 600_000;
+  let lastError;
   while (Date.now() < deadline) {
     try {
       return await chromium.connectOverCDP(endpoint);
-    } catch {
+    } catch (error) {
+      lastError = error;
       await new Promise((r) => setTimeout(r, 500));
     }
   }
-  throw new Error(`could not connect to CDP at ${endpoint}`);
+  throw new Error(`could not connect to CDP at ${endpoint}: ${lastError}`);
 })();
 const pages = () => browser.contexts().flatMap((c) => c.pages());
 
