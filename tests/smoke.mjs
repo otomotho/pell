@@ -91,6 +91,7 @@ try {
   console.log("PASS: back and forward work");
 
   // The fixture loads an image from a blocklisted host: it must never leave.
+  await openMenu();
   await until(
     () =>
       chrome
@@ -110,7 +111,13 @@ try {
   if (marker !== "1") throw new Error(`unexpected content script marker: ${marker}`);
   console.log("PASS: extension content script runs in the page");
 
+  // Secondary controls live in the overflow panel.
+  async function openMenu() {
+    if ((await chrome.locator(".menu").count()) === 0) await chrome.click("#menu-toggle");
+  }
+
   // Hide a selector from the chrome and check the page really lost it.
+  await openMenu();
   await chrome.fill("#hide-input", "h1");
   await chrome.press("#hide-input", "Enter");
   const hidden = await until(
@@ -148,6 +155,7 @@ try {
   console.log("PASS: tabs are separate documents");
 
   // Sleep the page, then come back to it: WebView2 must resume it intact.
+  await openMenu();
   await chrome.click("#sleep");
   await chrome.click(".tab >> nth=0");
   await chrome.click(".tab >> nth=1");
@@ -163,6 +171,7 @@ try {
     window.__TAURI_INTERNALS__.invoke("tab_layout"),
   );
   const activeBefore = layoutBefore.find((t) => t.visible);
+  await openMenu();
   await chrome.click("#sidebar");
   await until(
     async () => {
@@ -190,6 +199,7 @@ try {
       await chrome.evaluate(() => window.__TAURI_INTERNALS__.invoke("tab_layout"))
     ).filter((t) => t.visible);
 
+  await openMenu();
   await chrome.click("#split");
   await until(async () => (await visiblePanes()).length === 2, "two panes");
   await chrome.click("#add-pane");
@@ -220,6 +230,7 @@ try {
   await until(async () => (await visiblePanes()).length === 1, "split view to close");
 
   // The extension popup opens as its own extension page.
+  await openMenu();
   await chrome.click("#extensions-toggle");
   await chrome.click('button.popup[data-name="test-extension"]');
   const popup = await until(
@@ -264,6 +275,7 @@ try {
   console.log("PASS: the session is saved");
 
   // Idle background tabs unload, and a click brings them back.
+  await openMenu();
   const previousSleep = await chrome.locator("#sleep-after").inputValue();
   await chrome.selectOption("#sleep-after", "10");
   await until(
