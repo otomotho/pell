@@ -256,6 +256,7 @@ try {
   );
   const heading = await popup.locator("#test-popup").textContent();
   if (heading !== "Test popup") throw new Error(`unexpected popup content: ${heading}`);
+  await chrome.click("button.popup[data-name=test-extension]");
   console.log("PASS: the extension popup opens");
 
   // Ctrl+K switches tabs from the keyboard.
@@ -289,6 +290,10 @@ try {
 
   // Idle background tabs unload, and a click brings them back.
   await openMenu();
+  await openMenu();
+  if (await chrome.locator("#keep-site").evaluate((el) => el.classList.contains("on"))) {
+    await chrome.click("#keep-site");
+  }
   const previousSleep = await chrome.locator("#sleep-after").inputValue();
   await chrome.selectOption("#sleep-after", "10");
   await until(
@@ -299,7 +304,7 @@ try {
   // Stop the policy so no other tab sleeps while we watch this one wake.
   await chrome.selectOption("#sleep-after", "0");
   const sleepingBefore = await chrome.locator(".tab.sleeping").count();
-  await chrome.locator(".tab.sleeping").first().click();
+  await chrome.locator(".tab.sleeping .title").first().click();
   await until(
     async () => (await chrome.locator(".tab.sleeping").count()) === sleepingBefore - 1,
     "the sleeping tab to wake",

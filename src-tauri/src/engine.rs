@@ -190,6 +190,8 @@ pub struct TauriEngine {
     blocker: Blocker,
     permissions: PendingPermissions,
     next_permission: Arc<AtomicU32>,
+    /// The extension popup, drawn over the page.
+    popup: Option<Webview>,
 }
 
 impl TauriEngine {
@@ -210,6 +212,7 @@ impl TauriEngine {
             blocker: Blocker::default(),
             permissions: PendingPermissions::default(),
             next_permission: Arc::new(AtomicU32::new(1)),
+            popup: None,
         }
     }
 
@@ -252,6 +255,47 @@ impl TauriEngine {
             webview.navigate(parsed).map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    /// Shows or hides the extension popup, drawn over the page like Chrome's.
+    /// Returns whether it is now open.
+    pub fn toggle_extension_popup(
+        &mut self,
+        app: &AppHandle,
+        url: &str,
+        rect: Rect,
+    ) -> Result<bool, String> {
+        if let Some(popup) = self.popup.take() {
+            let _ = popup.close();
+            return Ok(false);
+        }
+        let parsed = normalize(url)?;
+        let window = app.get_window("main").ok_or("no main window")?;
+        let width = 400.0_f64.min(rect.width - 16.0).max(240.0);
+        let height = 560.0_f64.min(rect.height - 16.0).max(240.0);
+        let position = LogicalPosition::new(rect.x + rect.width - width - 8.0, rect.y + 8.0);
+        let label = "ext-popup".to_string();
+        let webview = window
+            .add_child(
+                WebviewBuilder::new(
+                    &label,
+                    WebviewUrl::External(
+                        tauri::Url::parse("about:blank").expect("about:blank is a valid URL"),
+                    ),
+                )
+                .browser_extensions_enabled(true)
+                .extensions_path(&self.extensions),
+                position,
+                LogicalSize::new(width, height),
+            )
+            .map_err(|e| e.to_string())?;
+        if parsed.scheme() == "chrome-extension" {
+            navigate_when_ready(webview.clone(), parsed);
+        } else {
+            webview.navigate(parsed).map_err(|e| e.to_string())?;
+        }
+        self.popup = Some(webview);
+        Ok(true)
     }
 
     /// Answers a pending permission request (the bubble's buttons).

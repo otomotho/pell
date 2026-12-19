@@ -240,6 +240,19 @@ async fn tab_playing_audio(tabs: State<'_, Tabs>, id: u32) -> Result<bool, Strin
 }
 
 #[tauri::command]
+async fn toggle_extension_popup(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    url: String,
+    rect: Rect,
+) -> Result<bool, String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .toggle_extension_popup(&app, &url, rect)
+}
+
+#[tauri::command]
 async fn resolve_permission(
     app: AppHandle,
     tabs: State<'_, Tabs>,
@@ -489,6 +502,7 @@ pub fn run() {    tauri::Builder::default()
             discard_tab,
             open_popup,
             tab_playing_audio,
+            toggle_extension_popup,
             resolve_permission,
             memory_usage,
             wipe_private_profile,

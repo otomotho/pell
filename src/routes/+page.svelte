@@ -599,7 +599,11 @@
 
   async function openPopup(entry: ExtensionEntry) {
     if (!entry.id || !entry.popup) return;
-    await openTab(`chrome-extension://${entry.id}/${entry.popup}`);
+    // Drawn over the page, like Chrome's extension popup; click again to close.
+    await invoke("toggle_extension_popup", {
+      url: `chrome-extension://${entry.id}/${entry.popup}`,
+      rect: contentRect(),
+    });
   }
 
   /// Ask the updater endpoint (see tauri.conf.json) for a newer release.
@@ -1232,8 +1236,14 @@
     const stopNewWindows = listen<NewWindowRequest>("new-window", (event) => {
       const { url, popup, width, height } = event.payload;
       // window.open with a size is a popup; a plain target=_blank is a tab.
-      if (popup) invoke("open_popup", { url, width, height }).catch(console.error);
-      else openTab(url).catch(console.error);
+      if (popup && url.startsWith("chrome-extension://")) {
+        // Extension popups belong over the page, not in a window.
+        invoke("toggle_extension_popup", { url, rect: contentRect() }).catch(console.error);
+      } else if (popup) {
+        invoke("open_popup", { url, width, height }).catch(console.error);
+      } else {
+        openTab(url).catch(console.error);
+      }
     });
     const stopFindResults = listen<FindResult>("find-result", (event) => {
       if (!findOpen || event.payload.tab !== activeId) return;
@@ -2108,12 +2118,12 @@
   .menu {
     flex: 1 0 100%;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px 28px;
     max-height: 55vh;
     overflow-y: auto;
-    padding: 10px;
-    background: #141417;
+    padding: 14px 18px 16px;
+    background: #17171b;
     border-bottom: 1px solid #222228;
     animation: menu-in 0.14s ease-out;
   }
@@ -2191,20 +2201,16 @@
   .menu-section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px 10px;
-    background: #17171b;
-    border: 1px solid #222228;
-    border-radius: 10px;
+    gap: 8px;
   }
 
   .menu-section h3 {
     margin: 0;
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: #77777f;
+    color: #6f6f78;
   }
 
   .menu-section .row {
@@ -2217,7 +2223,7 @@
   .menu-section label {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     font-size: 12px;
     color: #9a9aa3;
   }
@@ -2238,57 +2244,59 @@
 
   .menu input,
   .menu select {
-    height: 26px;
-    padding: 0 8px;
-    border: 1px solid #2f2f36;
-    border-radius: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid #2a2a30;
+    border-radius: 999px;
     background: #101014;
     color: inherit;
     font: inherit;
     font-size: 12px;
     outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
 
   .menu input:focus,
   .menu select:focus {
     border-color: #6b7fd4;
+    box-shadow: 0 0 0 3px #5b8def26;
   }
 
   #hide-input {
     flex: 1;
-    min-width: 160px;
-    border-radius: 999px;
+    min-width: 140px;
   }
 
   #memory-budget {
-    width: 70px;
+    width: 64px;
   }
 
   .menu button {
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: #26262c;
-    color: inherit;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid #2a2a30;
+    border-radius: 999px;
+    background: transparent;
+    color: #c9c9d0;
     font: inherit;
     font-size: 12px;
     cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
   }
 
   .menu button:hover:not(:disabled) {
-    background: #31313a;
+    background: #222228;
     color: #fff;
   }
 
   .menu button:disabled {
-    opacity: 0.35;
+    opacity: 0.3;
     cursor: default;
   }
 
   .menu button.on {
-    color: #9da1f2;
     border-color: #5b8def;
+    color: #9da1f2;
   }
 
   .extensions {
