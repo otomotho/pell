@@ -1,7 +1,9 @@
 name: CI
 
-# The smoke job runs the CDP test against a real app window, on the
-# windows-latest desktop session.
+# The CDP smoke test is not run here: on the windows-latest WebView2 the
+# WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS variable is ignored, and passing
+# --remote-debugging-port through Tauri's additional browser arguments makes
+# child webview creation fail (0x8007139F). It runs locally, see AGENTS.md.
 
 on:
   push:
@@ -56,68 +58,3 @@ jobs:
       - name: Check the Rust side
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
-  smoke:
-    name: Smoke test (Windows)
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-          run_install: false
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install the test extension
-        run: powershell -ExecutionPolicy Bypass -File tests/install-fixtures.ps1
-
-      - name: Build the app
-        run: cargo build --manifest-path src-tauri/Cargo.toml
-
-      - name: Run the app and the CDP smoke test
-        shell: pwsh
-        run: |
-          $env:PELL_DEBUG_PORT = "9222"
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-          $dev = Start-Process -FilePath "cmd.exe" -ArgumentList "/c pnpm tauri dev" -PassThru `
-            -RedirectStandardOutput dev-out.log -RedirectStandardError dev-err.log
-          Start-Sleep -Seconds 25
-          netstat -ano | Select-String ":9222"
-          Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" |
-            Select-Object -First 2 -ExpandProperty CommandLine
-          $code = 1
-          try {
-            pnpm test:smoke
-            $code = $LASTEXITCODE
-          } finally {
-            taskkill /PID $dev.Id /T /F 2>$null
-            Get-Process pell -ErrorAction SilentlyContinue | Stop-Process -Force
-            Get-Content dev-out.log, dev-err.log -ErrorAction SilentlyContinue | Select-Object -Last 40
-          }
-          exit $code
-
-      - name: Upload the app logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dev-logs
-          path: "*.log"
-          if-no-files-found: ignore

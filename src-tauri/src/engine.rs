@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl,
+    WindowBuilder,
 };
 
 use crate::blocker::Blocker;
@@ -83,6 +84,10 @@ type PendingPermissions = std::sync::Arc<Mutex<HashMap<u32, WaitingPermission>>>
 pub struct NewWindowRequest {
     pub tab: TabId,
     pub url: String,
+    /// True when the page asked for a popup (`window.open` with a size).
+    pub popup: bool,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// One download, as the chrome lists it.
@@ -206,6 +211,47 @@ impl TauriEngine {
             permissions: PendingPermissions::default(),
             next_permission: Arc::new(AtomicU32::new(1)),
         }
+    }
+
+    /// Opens a popup window: a plain window with one child webview, because
+    /// WebView2 refuses an extension URL as a window's root webview.
+    pub fn open_popup(
+        &mut self,
+        app: &AppHandle,
+        url: &str,
+        width: f64,
+        height: f64,
+    ) -> Result<(), String> {
+        let parsed = normalize(url)?;
+        let label = format!("popup-{}", self.next_id);
+        self.next_id += 1;
+        let width = width.clamp(240.0, 1200.0);
+        let height = height.clamp(240.0, 1000.0);
+        let window = WindowBuilder::new(app, &label)
+            .title("Pell")
+            .inner_size(width, height)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let webview = window
+            .add_child(
+                WebviewBuilder::new(
+                    &label,
+                    WebviewUrl::External(
+                        tauri::Url::parse("about:blank").expect("about:blank is a valid URL"),
+                    ),
+                )
+                .browser_extensions_enabled(true)
+                .extensions_path(&self.extensions),
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(width, height),
+            )
+            .map_err(|e| e.to_string())?;
+        if parsed.scheme() == "chrome-extension" {
+            navigate_when_ready(webview, parsed);
+        } else {
+            webview.navigate(parsed).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// Answers a pending permission request (the bubble's buttons).
@@ -397,11 +443,24 @@ impl ContentEngine for TauriEngine {
             // target=_blank and window.open: deny the OS window, let the
             // chrome open a tab instead. Runs on the main thread, so the
             // event is emitted from the async runtime.
-            .on_new_window(move |url, _features| {
+            .on_new_window(move |url, features| {
                 let app = new_window_app.clone();
                 let url = url.to_string();
+                let (popup, width, height) = match features.size() {
+                    Some(size) => (true, size.width, size.height),
+                    None => (false, 0.0, 0.0),
+                };
                 tauri::async_runtime::spawn(async move {
-                    let _ = app.emit("new-window", NewWindowRequest { tab: id, url });
+                    let _ = app.emit(
+                        "new-window",
+                        NewWindowRequest {
+                            tab: id,
+                            url,
+                            popup,
+                            width,
+                            height,
+                        },
+                    );
                 });
                 NewWindowResponse::Deny
             })

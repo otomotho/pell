@@ -210,6 +210,20 @@ async fn resume_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn open_popup(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    url: String,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .open_popup(&app, &url, width, height)
+}
+
+#[tauri::command]
 async fn discard_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
     tabs.0
         .lock()
@@ -442,22 +456,15 @@ pub fn run() {    tauri::Builder::default()
             app.manage(storage::Store::open(data));
             app.manage(Tabs::new(extensions.clone()));
 
-            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Pell")
                 .inner_size(1280.0, 800.0)
                 // The chrome owns its shortcuts (Ctrl+F opens our find bar,
                 // not WebView2's); content tabs keep the defaults.
                 .browser_accelerator_keys(false)
                 .browser_extensions_enabled(true)
-                .extensions_path(&extensions);
-            // A CDP port for the smoke test only: never in a normal launch.
-            if let Ok(port) = std::env::var("PELL_DEBUG_PORT") {
-                window = window.additional_browser_args(&format!(
-                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-                     --remote-debugging-port={port}"
-                ));
-            }
-            window.build()?;
+                .extensions_path(&extensions)
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -480,6 +487,7 @@ pub fn run() {    tauri::Builder::default()
             resume_tab,
             blocked_count,
             discard_tab,
+            open_popup,
             tab_playing_audio,
             resolve_permission,
             memory_usage,

@@ -39,7 +39,13 @@
   };
   type Pane = { id: number; rect: Rect };
   type Divider = { position: number; vertical: boolean };
-  type NewWindowRequest = { tab: number; url: string };
+  type NewWindowRequest = {
+    tab: number;
+    url: string;
+    popup: boolean;
+    width: number;
+    height: number;
+  };
   type PermissionAsk = { id: number; tab: number; origin: string; kind: string };
   type FindResult = { tab: number; count: number; active: number };
   type DownloadEntry = {
@@ -517,6 +523,14 @@
     const id = tabMenu.tabId;
     tabMenu = null;
     Promise.resolve(action(id)).catch(console.error);
+  }
+
+  /// Opens the same address in a new tab, ready to be edited.
+  async function duplicateTab(id: number) {
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab) return;
+    await openTab(tab.url);
+    scheduleSave();
   }
 
   async function closeOthers(id: number) {
@@ -1009,7 +1023,7 @@
   }
 
   async function newTab() {
-    await openTab("about:blank");
+    await openTab();
     await tick();
     focusAddress();
   }
@@ -1216,7 +1230,10 @@
     // target=_blank / window.open from a page: the engine denied the OS
     // window, the chrome opens a tab instead.
     const stopNewWindows = listen<NewWindowRequest>("new-window", (event) => {
-      openTab(event.payload.url).catch(console.error);
+      const { url, popup, width, height } = event.payload;
+      // window.open with a size is a popup; a plain target=_blank is a tab.
+      if (popup) invoke("open_popup", { url, width, height }).catch(console.error);
+      else openTab(url).catch(console.error);
     });
     const stopFindResults = listen<FindResult>("find-result", (event) => {
       if (!findOpen || event.payload.tab !== activeId) return;
@@ -1353,7 +1370,7 @@
       {/if}
     </div>
   {/each}
-  <button id="new-tab" class="new" onclick={() => openTab()} title="New tab">+</button>
+  <button id="new-tab" class="new" onclick={() => newTab()} title="New tab">+</button>
   <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">🕶</button>
 {/snippet}
 
@@ -1407,6 +1424,7 @@
         <button type="button" onclick={() => runMenu((id) => placeTab(id, "bottom"))}>Split below</button>
         <hr />
         <button type="button" onclick={() => runMenu((id) => activate(id))}>Focus</button>
+        <button type="button" onclick={() => runMenu((id) => duplicateTab(id))}>Duplicate</button>
         <button type="button" onclick={() => runMenu((id) => closeTab(id))}>Close</button>
         <button type="button" onclick={() => runMenu((id) => closeOthers(id))}>Close others</button>
       </div>
@@ -1435,9 +1453,9 @@
           <ellipse cx="256" cy="268" rx="148" ry="128" fill="url(#brand-mist)" />
           <ellipse cx="288" cy="232" rx="96" ry="76" fill="#eef0ff" opacity="0.35" />
         </svg>
-        <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">â†</button>
-        <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">â†’</button>
-        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">âŸ³</button>
+        <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">←</button>
+        <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">→</button>
+        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">⟳</button>
         <div class="address-wrap">
           <input
             id="address"
@@ -1478,21 +1496,21 @@
           onclick={bookmarkCurrent}
           disabled={activeId === null}
           title="Bookmark this page"
-        >{currentBookmarked ? "â˜…" : "â˜†"}</button>
+        >{currentBookmarked ? "★" : "☆"}</button>
         <button
           id="menu-toggle"
           type="button"
           class:on={menuOpen}
           onclick={() => (menuOpen = !menuOpen)}
           title="More"
-        >â‹¯</button>
+        >⋯</button>
       {#if menuOpen}
         <div class="menu">
           <div class="menu-row">
             <input
               id="hide-input"
               bind:value={hideSelector}
-              placeholder="Hide a selectorâ€¦"
+              placeholder="Hide a selector…"
               spellcheck="false"
               onkeydown={(e) => {
                 if (e.key === "Enter") {
