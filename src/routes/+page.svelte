@@ -72,6 +72,10 @@
   // Sites the user keeps awake, whatever the timer says.
   let keepSites: string[] = $state(JSON.parse(localStorage.getItem("keep-sites") ?? "[]"));
 
+  // Memory: what the app tree really uses, and the ceiling to stay under.
+  let memory = $state(0);
+  let budget = $state(Number(localStorage.getItem("memory-budget") ?? 0));
+
   // Split view: the active page plus up to three more, with their widths.
   let extraIds: number[] = $state([]);
   let ratios: number[] = $state([]);
@@ -978,20 +982,47 @@
     localStorage.setItem("keep-sites", JSON.stringify(keepSites));
   }
 
+  /// Whether a tab may be unloaded right now: no kept site, download or sound.
+  async function canSleep(tab: Tab): Promise<boolean> {
+    if (keepSites.includes(siteOf(tab.url))) return false;
+    if (downloads.some((d) => d.tab === tab.id && d.state === "started")) return false;
+    if (await invoke<boolean>("tab_playing_audio", { id: tab.id }).catch(() => false)) return false;
+    return true;
+  }
+
+  async function sleepTab(id: number) {
+    await invoke("discard_tab", { id });
+    tabs = tabs.map((t) => (t.id === id ? { ...t, discarded: true, loaded: false } : t));
+  }
+
   async function discardIdleTabs() {
-    if (sleepAfter <= 0) return;
-    const visible = new Set(visibleIds());
-    for (const tab of [...tabs]) {
-      if (visible.has(tab.id) || tab.discarded) continue;
-      if (Date.now() - tab.lastUsed < sleepAfter * 1000) continue;
-      if (keepSites.includes(siteOf(tab.url))) continue;
-      if (downloads.some((d) => d.tab === tab.id && d.state === "started")) continue;
-      if (await invoke<boolean>("tab_playing_audio", { id: tab.id }).catch(() => false)) continue;
-      try {
-        await invoke("discard_tab", { id: tab.id });
-        tabs = tabs.map((t) => (t.id === tab.id ? { ...t, discarded: true, loaded: false } : t));
-      } catch (error) {
-        console.error(error);
+    memory = await invoke<number>("memory_usage").catch(() => memory);
+
+    if (sleepAfter > 0) {
+      const visible = new Set(visibleIds());
+      for (const tab of [...tabs]) {
+        if (visible.has(tab.id) || tab.discarded) continue;
+        if (Date.now() - tab.lastUsed < sleepAfter * 1000) continue;
+        if (!(await canSleep(tab))) continue;
+        await sleepTab(tab.id);
+      }
+    }
+
+    if (budget > 0) {
+      // Least recently used first, until the app fits under its ceiling.
+      const visible = new Set(visibleIds());
+      const skipped = new Set<number>();
+      while (memory > budget * 1024 * 1024) {
+        const next = [...tabs]
+          .filter((t) => !visible.has(t.id) && !t.discarded && !skipped.has(t.id))
+          .sort((a, b) => a.lastUsed - b.lastUsed)[0];
+        if (!next) break;
+        if (!(await canSleep(next))) {
+          skipped.add(next.id);
+          continue;
+        }
+        await sleepTab(next.id);
+        memory = await invoke<number>("memory_usage").catch(() => memory);
       }
     }
   }
@@ -1001,18 +1032,14 @@
     const visible = new Set(visibleIds());
     for (const tab of [...tabs]) {
       if (visible.has(tab.id) || tab.discarded) continue;
-      try {
-        await invoke("discard_tab", { id: tab.id });
-        tabs = tabs.map((t) => (t.id === tab.id ? { ...t, discarded: true, loaded: false } : t));
-      } catch (error) {
-        console.error(error);
-      }
+      await sleepTab(tab.id);
     }
   }
 
   onMount(() => {
     measure();
     restoreSession().catch(console.error);
+    invoke<number>("memory_usage").then((bytes) => (memory = bytes)).catch(console.error);
     invoke<number>("blocked_count").then((count) => (blocked = count)).catch(console.error);
 
     const observer = new ResizeObserver(syncBounds);
@@ -1329,6 +1356,17 @@
             title="Never sleep this site">Keep site</button
           >
           <button id="sleep-rest" type="button" onclick={sleepTheRest} disabled={tabs.length < 2} title="Sleep every other tab">Sleep rest</button>
+          <span id="memory" title="Memory used by Pell">{Math.round(memory / 1024 / 1024)} MB</span>
+          Budget
+          <input
+            id="memory-budget"
+            type="number"
+            min="0"
+            step="128"
+            bind:value={budget}
+            onchange={() => localStorage.setItem("memory-budget", String(budget))}
+            title="Memory budget in MB (0 = off)"
+          /> MB
         </span>
         <span class="status-right">
           {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
@@ -1802,6 +1840,16 @@
 
   .sleep select {
     padding: 0 2px;
+    border: 1px solid #2f2f36;
+    border-radius: 4px;
+    background: #101014;
+    color: inherit;
+    font-size: 11px;
+  }
+
+  .sleep input {
+    width: 60px;
+    padding: 0 4px;
     border: 1px solid #2f2f36;
     border-radius: 4px;
     background: #101014;

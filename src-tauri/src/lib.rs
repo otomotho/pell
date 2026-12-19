@@ -7,6 +7,7 @@ mod blocker;
 mod com;
 mod engine;
 mod extensions;
+mod memory;
 mod storage;
 
 use std::path::PathBuf;
@@ -224,6 +225,11 @@ async fn tab_playing_audio(tabs: State<'_, Tabs>, id: u32) -> Result<bool, Strin
 }
 
 #[tauri::command]
+async fn memory_usage() -> Result<u64, String> {
+    memory::private_bytes()
+}
+
+#[tauri::command]
 async fn blocked_count(tabs: State<'_, Tabs>) -> Result<u32, String> {
     Ok(tabs
         .0
@@ -435,6 +441,7 @@ pub fn run() {    tauri::Builder::default()
             blocked_count,
             discard_tab,
             tab_playing_audio,
+            memory_usage,
             extension_entries,
             record_visit,
             search_history,
