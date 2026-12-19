@@ -53,7 +53,11 @@ try {
   await until(
     () => pages().find((p) => p.url().endsWith("/start.html")),
     "the first tab",
-  );
+    90_000,
+  ).catch(async (error) => {
+    const text = await chrome.evaluate(() => document.body.innerText.slice(0, 300));
+    throw new Error(`${error.message}; chrome shows: ${text}`);
+  });
   await chrome.click("#new-tab");
   await until(async () => {
     const blanks = pages().filter((p) => p.url().endsWith("/start.html"));
