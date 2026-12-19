@@ -216,6 +216,14 @@ async fn discard_tab(tabs: State<'_, Tabs>, id: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn tab_playing_audio(tabs: State<'_, Tabs>, id: u32) -> Result<bool, String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .playing_audio(id)
+}
+
+#[tauri::command]
 async fn blocked_count(tabs: State<'_, Tabs>) -> Result<u32, String> {
     Ok(tabs
         .0
@@ -426,6 +434,7 @@ pub fn run() {    tauri::Builder::default()
             resume_tab,
             blocked_count,
             discard_tab,
+            tab_playing_audio,
             extension_entries,
             record_visit,
             search_history,

@@ -69,6 +69,9 @@
   // Background tabs are unloaded after this many seconds of inactivity.
   let sleepAfter = $state(Number(localStorage.getItem("sleep-after") ?? 600));
 
+  // Sites the user keeps awake, whatever the timer says.
+  let keepSites: string[] = $state(JSON.parse(localStorage.getItem("keep-sites") ?? "[]"));
+
   // Split view: the active page plus up to three more, with their widths.
   let extraIds: number[] = $state([]);
   let ratios: number[] = $state([]);
@@ -956,12 +959,48 @@
     }
   }
 
+  function siteOf(url: string): string {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return "";
+    }
+  }
+
+  function keepActiveSite() {
+    const tab = tabs.find((t) => t.id === activeId);
+    if (!tab) return;
+    const host = siteOf(tab.url);
+    if (!host) return;
+    keepSites = keepSites.includes(host)
+      ? keepSites.filter((kept) => kept !== host)
+      : [...keepSites, host];
+    localStorage.setItem("keep-sites", JSON.stringify(keepSites));
+  }
+
   async function discardIdleTabs() {
     if (sleepAfter <= 0) return;
     const visible = new Set(visibleIds());
     for (const tab of [...tabs]) {
       if (visible.has(tab.id) || tab.discarded) continue;
       if (Date.now() - tab.lastUsed < sleepAfter * 1000) continue;
+      if (keepSites.includes(siteOf(tab.url))) continue;
+      if (downloads.some((d) => d.tab === tab.id && d.state === "started")) continue;
+      if (await invoke<boolean>("tab_playing_audio", { id: tab.id }).catch(() => false)) continue;
+      try {
+        await invoke("discard_tab", { id: tab.id });
+        tabs = tabs.map((t) => (t.id === tab.id ? { ...t, discarded: true, loaded: false } : t));
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  /// Unloads every tab that is not on screen right now.
+  async function sleepTheRest() {
+    const visible = new Set(visibleIds());
+    for (const tab of [...tabs]) {
+      if (visible.has(tab.id) || tab.discarded) continue;
       try {
         await invoke("discard_tab", { id: tab.id });
         tabs = tabs.map((t) => (t.id === tab.id ? { ...t, discarded: true, loaded: false } : t));
@@ -1281,6 +1320,15 @@
             <option value={600}>10 min</option>
             <option value={0}>never</option>
           </select>
+          <button
+            id="keep-site"
+            type="button"
+            class:on={keepSites.includes(siteOf(tabs.find((t) => t.id === activeId)?.url ?? ""))}
+            onclick={keepActiveSite}
+            disabled={activeId === null}
+            title="Never sleep this site">Keep site</button
+          >
+          <button id="sleep-rest" type="button" onclick={sleepTheRest} disabled={tabs.length < 2} title="Sleep every other tab">Sleep rest</button>
         </span>
         <span class="status-right">
           {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
@@ -1759,6 +1807,26 @@
     background: #101014;
     color: inherit;
     font-size: 11px;
+  }
+
+  .sleep button {
+    padding: 1px 8px;
+    border: 1px solid #2f2f36;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .sleep button.on {
+    color: #9da1f2;
+    border-color: #5b8def;
+  }
+
+  .sleep button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .status-right {

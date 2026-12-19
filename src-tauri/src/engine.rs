@@ -172,6 +172,27 @@ impl TauriEngine {
         self.blocker.blocked()
     }
 
+    /// Whether a tab is playing audio; such a tab is never put to sleep.
+    pub fn playing_audio(&self, id: TabId) -> Result<bool, String> {
+        let tab = self.tabs.get(&id).ok_or("no such tab")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        tab.webview
+            .with_webview(move |wv| unsafe {
+                let mut playing = windows_core::BOOL::default();
+                if let Ok(core) = wv.controller().CoreWebView2() {
+                    if let Ok(core) = core
+                        .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8>()
+                    {
+                        let _ = core.IsDocumentPlayingAudio(&mut playing);
+                    }
+                }
+                let _ = tx.send(playing.as_bool());
+            })
+            .map_err(|e| e.to_string())?;
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| "audio state timed out".to_string())
+    }
+
     /// Runs a navigation command (back, forward, reload) on a tab.
     fn history(&self, id: TabId, action: HistoryAction) -> Result<(), String> {
         let tab = self.tabs.get(&id).ok_or("no such tab")?;
