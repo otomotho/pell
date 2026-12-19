@@ -75,6 +75,65 @@
 
   let showExtensions = $state(false);
   let extensionEntries: ExtensionEntry[] = $state([]);
+
+  // Ctrl+K: a palette that searches the open tabs by title or URL.
+  let switcherOpen = $state(false);
+  let switcherQuery = $state("");
+  let switcherIndex = $state(0);
+  let switcherInput = $state<HTMLInputElement>();
+
+  const switcherResults = $derived(
+    tabs.filter((tab) => {
+      const query = switcherQuery.trim().toLowerCase();
+      return (
+        !query ||
+        tab.title.toLowerCase().includes(query) ||
+        tab.url.toLowerCase().includes(query)
+      );
+    }),
+  );
+
+  function openSwitcher() {
+    switcherOpen = true;
+    switcherQuery = "";
+    switcherIndex = 0;
+    tick().then(() => switcherInput?.focus());
+  }
+
+  function closeSwitcher() {
+    switcherOpen = false;
+  }
+
+  async function switcherKey(event: KeyboardEvent) {
+    const results = switcherResults;
+    if (event.key === "Escape") {
+      closeSwitcher();
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      switcherIndex = (switcherIndex + 1) % Math.max(1, results.length);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      switcherIndex = Math.max(0, switcherIndex - 1);
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const tab = results[switcherIndex];
+      if (tab) {
+        closeSwitcher();
+        await activate(tab.id);
+      }
+    }
+  }
+
+  async function chooseSwitcherTab(id: number) {
+    closeSwitcher();
+    await activate(id);
+  }
   let extensionInput = $state("");
   let extensionMessage = $state("");
   let extensionBusy = $state(false);
@@ -884,6 +943,7 @@
     else if (key === "t") void newTab();
     else if (key === "w") void closeActive();
     else if (key === "l") focusAddress();
+    else if (key === "k") openSwitcher();
     else if (key === "y") void toggleHistory().catch(console.error);
     else if (key === "f") {
       if (findOpen) findInput?.focus();
@@ -1054,6 +1114,41 @@
 {/snippet}
 
 <div class="shell">
+  {#if switcherOpen}
+    <div
+      class="switcher-backdrop"
+      role="presentation"
+      onclick={(e) => {
+        if (e.target === e.currentTarget) closeSwitcher();
+      }}
+      onkeydown={(e) => e.key === "Escape" && closeSwitcher()}
+    >
+      <div class="switcher" role="dialog" tabindex="-1" aria-label="Switch tab">
+        <input
+          id="switcher-input"
+          bind:this={switcherInput}
+          bind:value={switcherQuery}
+          placeholder="Switch tab…"
+          spellcheck="false"
+          oninput={() => (switcherIndex = 0)}
+          onkeydown={switcherKey}
+        />
+        <ul>
+          {#each switcherResults as tab, index (tab.id)}
+            <li>
+              <button class:selected={index === switcherIndex} onclick={() => chooseSwitcherTab(tab.id)}>
+                <span class="switcher-title">{tab.title || "New tab"}</span>
+                <span class="switcher-url">{tab.url}</span>
+              </button>
+            </li>
+          {:else}
+            <li class="muted">No tab matches.</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
+
   {#if !sidebar}
     <nav class="tabs">{@render tabList()}</nav>
   {/if}
@@ -1989,6 +2084,82 @@
   .divider:hover,
   .divider:active {
     background: #5b8def66;
+  }
+
+  .switcher-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    justify-content: center;
+    padding-top: 12vh;
+    background: #0006;
+  }
+
+  .switcher {
+    width: min(560px, 90vw);
+    max-height: 60vh;
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+    background: #141417;
+    border: 1px solid #2f2f36;
+    border-radius: 10px;
+    box-shadow: 0 16px 48px #000a;
+  }
+
+  .switcher input {
+    padding: 8px 10px;
+    border: 1px solid #2f2f36;
+    border-radius: 8px;
+    background: #101014;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .switcher input:focus {
+    border-color: #5b8def;
+  }
+
+  .switcher ul {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    overflow-y: auto;
+  }
+
+  .switcher li button {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 9px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .switcher li button.selected {
+    background: #26262c;
+  }
+
+  .switcher-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .switcher-url {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #77777f;
+    font-size: 12px;
   }
 
   .empty {

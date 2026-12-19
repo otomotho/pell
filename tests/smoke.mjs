@@ -232,6 +232,17 @@ try {
   if (heading !== "Test popup") throw new Error(`unexpected popup content: ${heading}`);
   console.log("PASS: the extension popup opens");
 
+  // Ctrl+K switches tabs from the keyboard.
+  await chrome.keyboard.press("Control+k");
+  await chrome.fill("#switcher-input", "fixture");
+  await chrome.press("#switcher-input", "Enter");
+  await until(
+    async () => (await chrome.locator("#address").inputValue()).includes("fixture"),
+    "the switcher to activate a tab",
+    15000,
+  );
+  console.log("PASS: Ctrl+K switches tabs");
+
   // The session is written for the next launch.
   const sessionFile = `${process.env.APPDATA}\\app.pell.browser\\session.json`;
   const saved = await until(
