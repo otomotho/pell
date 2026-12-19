@@ -207,6 +207,7 @@
       rect: contentRect(),
     });
     tabs.push({ ...info, url: input, loaded: !lazy, discarded: false, lastUsed: Date.now(), groupId: null });
+    autoGroupTabs();
     activeId = info.id;
     extraIds = [];
     ratios = [];
@@ -603,6 +604,65 @@
   // Tab groups: a group is a named, coloured bucket of tabs. Ungrouped tabs
   // render first, then each group with its tabs (collapsible).
 
+  // Automatic grouping by what a tab is for, without any AI:
+  // a small table of sites and words decides the category.
+  const CATEGORIES: { name: string; color: string; match: RegExp }[] = [
+    {
+      name: "Dev",
+      color: "#5b8def",
+      match: /github|gitlab|stackoverflow|docs\.rs|crates\.io|npmjs|localhost|127\.0\.0\.1|developer\./,
+    },
+    { name: "Vidéos", color: "#e05b5b", match: /youtube|netflix|twitch|vimeo|dailymotion/ },
+    { name: "Mail", color: "#c9a227", match: /gmail|outlook|proton|mail\./ },
+    {
+      name: "Shopping",
+      color: "#3fa66a",
+      match: /amazon|ebay|aliexpress|etsy|cdiscount|fnac|shopify/,
+    },
+    {
+      name: "Social",
+      color: "#9b5be0",
+      match: /twitter|x\.com|reddit|linkedin|instagram|facebook|tiktok|discord/,
+    },
+    { name: "Médias", color: "#2aa198", match: /spotify|soundcloud|deezer|jellyfin|plex/ },
+    { name: "Lecture", color: "#8a8a93", match: /wikipedia|medium|substack|notion/ },
+  ];
+
+  let autoGroups = $state(localStorage.getItem("auto-groups") !== "0");
+
+  function categoryFor(url: string) {
+    return CATEGORIES.find((category) => category.match.test(url)) ?? null;
+  }
+
+  /// Puts every ungrouped tab in the group of its category.
+  /// Never moves a tab out of a group the user made.
+  function autoGroupTabs() {
+    if (!autoGroups) return;
+    let changed = false;
+    for (const tab of tabs) {
+      if (tab.groupId !== null) continue;
+      const category = categoryFor(tab.url);
+      if (!category) continue;
+      let group = groups.find((g) => g.name === category.name);
+      if (!group) {
+        group = makeGroup(category.name);
+        group.color = category.color;
+      }
+      tab.groupId = group.id;
+      changed = true;
+    }
+    if (changed) {
+      groups = groups.filter((g) => tabs.some((t) => t.groupId === g.id));
+      scheduleSave();
+    }
+  }
+
+  function toggleAutoGroups() {
+    autoGroups = !autoGroups;
+    localStorage.setItem("auto-groups", autoGroups ? "1" : "0");
+    if (autoGroups) autoGroupTabs();
+  }
+
   function makeGroup(name: string): TabGroup {
     groups.push({
       id: nextGroupId++,
@@ -869,6 +929,7 @@
           : t,
       );
       if (activeId === event.payload.id) address = event.payload.url;
+      autoGroupTabs();
       // Only a finished page load is a visit: `tab-updated` fires on start too.
       if (event.payload.finished && /^https?:/.test(event.payload.url)) {
         invoke("record_visit", {
@@ -1059,6 +1120,7 @@
         <button id="sidebar" type="button" onclick={() => (sidebar = !sidebar)} title="Tabs on the side">▤</button>
         <button id="new-group" type="button" onclick={newGroupFromActive} disabled={activeId === null} title="New group from the active tab">⊞</button>
         <button id="group-by-site" type="button" onclick={groupBySite} disabled={tabs.length < 2} title="Group tabs by site">⧉</button>
+        <button id="auto-groups" type="button" class:on={autoGroups} onclick={toggleAutoGroups} title="Group tabs by use automatically">Auto</button>
         <button id="extensions-toggle" type="button" onclick={toggleExtensions} title="Extensions">Ext</button>
         <button
           id="bookmark-page"
@@ -1518,6 +1580,11 @@
   .bar button:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+
+  .bar button.on {
+    border-color: #5b8def;
+    color: #fff;
   }
 
   .status {
