@@ -1160,6 +1160,17 @@
 
     <div class="main">
       <form class="bar" onsubmit={go}>
+        <svg class="brand" viewBox="0 0 512 512" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-mist" x1="0" y1="0" x2="0.7" y2="1">
+              <stop offset="0" stop-color="#c7caff" />
+              <stop offset="1" stop-color="#8f94e6" />
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="116" fill="#17171b" />
+          <ellipse cx="256" cy="268" rx="148" ry="128" fill="url(#brand-mist)" />
+          <ellipse cx="288" cy="232" rx="96" ry="76" fill="#eef0ff" opacity="0.35" />
+        </svg>
         <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">←</button>
         <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">→</button>
         <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">⟳</button>
@@ -1472,21 +1483,22 @@
 
   .tabs {
     display: flex;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 4px 4px 0;
-    background: #141417;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    background: #17171b;
+    border-bottom: 1px solid #222228;
     overflow-x: auto;
   }
 
   .side {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     width: 220px;
-    padding: 6px;
-    background: #141417;
-    border-right: 1px solid #2a2a30;
+    padding: 8px;
+    background: #17171b;
+    border-right: 1px solid #222228;
     overflow-y: auto;
   }
 
@@ -1494,19 +1506,27 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: 220px;
-    padding: 6px 10px;
-    border: none;
-    border-radius: 6px;
+    max-width: 210px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
     background: transparent;
-    color: #b9b9c0;
+    color: #9a9aa3;
     cursor: pointer;
     font: inherit;
     text-align: left;
+    transition: background 0.15s, color 0.15s;
+  }
+
+  .tab:hover {
+    background: #1f1f25;
+    color: #d6d6dc;
   }
 
   .tab.active {
-    background: #1b1b1f;
+    background: #26262c;
+    border-color: #303038;
     color: #fff;
   }
 
@@ -1515,7 +1535,7 @@
   }
 
   .tab.sleeping {
-    opacity: 0.55;
+    opacity: 0.5;
   }
 
   .zzz {
@@ -1531,6 +1551,12 @@
   .close {
     padding: 0 4px;
     border-radius: 4px;
+    opacity: 0;
+  }
+
+  .tab:hover .close,
+  .tab.active .close {
+    opacity: 1;
   }
 
   .close:hover {
@@ -1538,12 +1564,19 @@
   }
 
   .new {
+    height: 30px;
     padding: 0 10px;
     border: none;
+    border-radius: 8px;
     background: transparent;
-    color: #b9b9c0;
+    color: #9a9aa3;
     font-size: 16px;
     cursor: pointer;
+  }
+
+  .new:hover {
+    background: #1f1f25;
+    color: #fff;
   }
 
   /* Tab groups: header above its tabs, horizontal in the top strip and
@@ -1631,66 +1664,86 @@
   .bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 8px;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
     background: #1b1b1f;
-    border-bottom: 1px solid #2a2a30;
+    border-bottom: 1px solid #222228;
+  }
+
+  .brand {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    margin-right: 4px;
+    border-radius: 7px;
   }
 
   .address-wrap {
     position: relative;
     display: flex;
     flex: 1;
-    min-width: 180px;
+    min-width: 220px;
   }
 
   .bar input {
     flex: 1;
-    padding: 7px 10px;
-    border: 1px solid #2f2f36;
-    border-radius: 8px;
-    background: #101014;
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid #2a2a30;
+    border-radius: 999px;
+    background: #0f0f13;
     color: inherit;
     font: inherit;
     outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
 
   .bar input:focus {
-    border-color: #5b8def;
+    border-color: #6b7fd4;
+    box-shadow: 0 0 0 3px #5b8def26;
   }
 
   #hide-input {
-    flex: 0 0 150px;
+    flex: 0 0 130px;
   }
 
   .bar button {
-    padding: 7px 12px;
-    border: 1px solid #2f2f36;
+    height: 32px;
+    min-width: 32px;
+    padding: 0 10px;
+    border: 1px solid transparent;
     border-radius: 8px;
-    background: #26262c;
-    color: inherit;
+    background: transparent;
+    color: #9a9aa3;
     cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+
+  .bar button:hover:not(:disabled) {
+    background: #26262c;
+    color: #fff;
   }
 
   .bar button:disabled {
-    opacity: 0.4;
+    opacity: 0.3;
     cursor: default;
   }
 
   .bar button.on {
-    border-color: #5b8def;
-    color: #fff;
+    background: #26262c;
+    color: #9da1f2;
   }
 
   .status {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 3px 10px;
-    font-size: 12px;
-    color: #8a8a93;
-    background: #161619;
-    border-bottom: 1px solid #2a2a30;
+    padding: 2px 12px;
+    font-size: 11px;
+    color: #77777f;
+    background: #17171b;
+    border-bottom: 1px solid #222228;
   }
 
   .sleep {

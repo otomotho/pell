@@ -79,6 +79,8 @@ try {
   await chrome.fill("#address", second);
   await chrome.press("#address", "Enter");
   await until(() => page.url() === second, "the second fixture page", 10000);
+  // Give WebView2 a moment to commit the history entry.
+  await new Promise((r) => setTimeout(r, 800));
   await chrome.click("#back");
   await until(() => page.url() === FIXTURE, "back to the first page", 10000);
   await chrome.click("#forward");
