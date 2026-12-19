@@ -16,7 +16,8 @@ const CHROME_URL = "http://localhost:1420/";
 const FIXTURE = "http://localhost:1420/fixture.html";
 
 const browser = await (async () => {
-  const deadline = Date.now() + 300_000;
+  // The first debug build in CI can take several minutes.
+  const deadline = Date.now() + 600_000;
   while (Date.now() < deadline) {
     try {
       return await chromium.connectOverCDP(endpoint);
