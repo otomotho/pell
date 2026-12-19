@@ -157,8 +157,8 @@ try {
   // Sleep the page, then come back to it: WebView2 must resume it intact.
   await openMenu();
   await chrome.click("#sleep");
-  await chrome.click(".tab >> nth=0");
-  await chrome.click(".tab >> nth=1");
+  await chrome.locator(".tab .title").nth(0).click();
+  await chrome.locator(".tab .title").nth(1).click();
   const alive = await Promise.race([
     page.evaluate(() => document.title),
     new Promise((_, reject) => setTimeout(() => reject(new Error("the suspended tab never came back")), 15000)),
@@ -167,6 +167,12 @@ try {
   console.log("PASS: a sleeping tab resumes");
 
   // Tabs can live on the side, and the pages follow the new content area.
+  // Start from the strip on top, whatever the saved preference is.
+  if ((await chrome.locator("aside.side").count()) > 0) {
+    await openMenu();
+    await chrome.click("#sidebar");
+    await new Promise((r) => setTimeout(r, 300));
+  }
   const layoutBefore = await chrome.evaluate(() =>
     window.__TAURI_INTERNALS__.invoke("tab_layout"),
   );
@@ -313,3 +319,5 @@ try {
 } finally {
   await browser.close();
 }
+
+

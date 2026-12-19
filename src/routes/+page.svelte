@@ -66,7 +66,7 @@
   let blocked = $state(0);
   let host: HTMLDivElement;
 
-  let sidebar = $state(false);
+  let sidebar = $state(localStorage.getItem("sidebar") !== "0");
 
   // The overflow panel: everything that is not a daily control.
   let menuOpen = $state(false);
@@ -1346,7 +1346,7 @@
             <button id="sleep-rest" type="button" onclick={sleepTheRest} disabled={tabs.length < 2}>Sleep rest</button>
             <button id="split" type="button" onclick={toggleSplit} disabled={activeId === null || tabs.length < 2}>Split</button>
             <button id="add-pane" type="button" onclick={addPane} disabled={extraIds.length === 0 || extraIds.length >= 3}>Add pane</button>
-            <button id="sidebar" type="button" class:on={sidebar} onclick={() => (sidebar = !sidebar)}>Sidebar</button>
+            <button id="sidebar" type="button" class:on={sidebar} onclick={() => { sidebar = !sidebar; localStorage.setItem("sidebar", sidebar ? "1" : "0"); }}>Sidebar</button>
           </div>
           <div class="menu-row">
             <button id="new-group" type="button" onclick={newGroupFromActive} disabled={activeId === null}>New group</button>
@@ -1393,6 +1393,16 @@
             <span id="memory" title="Memory used by Pell">{Math.round(memory / 1024 / 1024)} MB</span>
             {#if extraIds.length > 0}<span id="panes">{visibleIds().length} panes</span>{/if}
             {#if updateMessage}<span id="update-status">{updateMessage}</span>{/if}
+          </div>
+          <div class="menu-row shortcuts">
+            <span><kbd>Ctrl</kbd><kbd>T</kbd> new tab</span>
+            <span><kbd>Ctrl</kbd><kbd>W</kbd> close</span>
+            <span><kbd>Ctrl</kbd><kbd>L</kbd> address</span>
+            <span><kbd>Ctrl</kbd><kbd>F</kbd> find</span>
+            <span><kbd>Ctrl</kbd><kbd>K</kbd> switch tab</span>
+            <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd> reopen</span>
+            <span><kbd>Ctrl</kbd><kbd>Y</kbd> history</span>
+            <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>N</kbd> private</span>
           </div>
         </div>
       {/if}
@@ -1902,6 +1912,25 @@
     justify-content: space-between;
     color: #77777f;
     font-size: 11px;
+  }
+
+  .menu-row.shortcuts {
+    gap: 12px;
+    color: #77777f;
+    font-size: 11px;
+  }
+
+  kbd {
+    display: inline-block;
+    margin-right: 2px;
+    padding: 0 4px;
+    border: 1px solid #2f2f36;
+    border-radius: 4px;
+    background: #101014;
+    color: #9a9aa3;
+    font-family: inherit;
+    font-size: 10px;
+    line-height: 16px;
   }
 
   .menu-row {
