@@ -89,18 +89,25 @@ jobs:
       - name: Install the test extension
         run: powershell -ExecutionPolicy Bypass -File tests/install-fixtures.ps1
 
+      - name: Build the app
+        run: cargo build --manifest-path src-tauri/Cargo.toml
+
       - name: Run the app and the CDP smoke test
         shell: pwsh
         run: |
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
           $dev = Start-Process -FilePath "cmd.exe" -ArgumentList "/c pnpm tauri dev" -PassThru `
             -RedirectStandardOutput dev-out.log -RedirectStandardError dev-err.log
+          $code = 1
           try {
             pnpm test:smoke
+            $code = $LASTEXITCODE
           } finally {
             taskkill /PID $dev.Id /T /F 2>$null
             Get-Process pell -ErrorAction SilentlyContinue | Stop-Process -Force
+            Get-Content dev-out.log, dev-err.log -ErrorAction SilentlyContinue | Select-Object -Last 40
           }
+          exit $code
 
       - name: Upload the app logs on failure
         if: failure()
