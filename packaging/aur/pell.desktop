@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Pell
+Comment=A small, quiet web browser
+Exec=pell %U
+Icon=pell
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
