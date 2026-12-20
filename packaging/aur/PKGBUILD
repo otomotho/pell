@@ -9,7 +9,7 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'openssl')
 makedepends=('nodejs' 'pnpm' 'rust' 'cargo')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('6d813c0e295b99b4c4fffd11aaaca5c5eb159c5bf4519b7e43ec587dd84831c5')
 
 prepare() {
   cd "pell-$pkgver"

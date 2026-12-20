@@ -135,3 +135,27 @@ jobs:
       - name: Check the Rust side
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
+  aur:
+    name: AUR package (Arch)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install the package dependencies
+        run: |
+          pacman -Syu --noconfirm base-devel git nodejs pnpm rust webkit2gtk-4.1 gtk3 librsvg openssl
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the package
+        run: |
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE/packaging/aur' && makepkg --nodeps --noconfirm"
+
+      - name: Check the package contents
+        run: |
+          cd "$GITHUB_WORKSPACE/packaging/aur"
+          ls -l *.pkg.tar.*
+          tar -tf *.pkg.tar.* | grep -E 'usr/bin/pell|pell.desktop|128x128'
+
