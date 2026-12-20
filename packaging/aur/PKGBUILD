@@ -30,7 +30,12 @@ build() {
 
 package() {
   cd "$pkgname-$pkgver"
-  install -Dm755 src-tauri/target/release/pell-browser "$pkgdir/usr/bin/pell-browser"
+  # v0.3.0 predates the rename, so the binary can be either name.
+  local bin
+  for bin in pell-browser pell; do
+    [[ -x "src-tauri/target/release/$bin" ]] && break
+  done
+  install -Dm755 "src-tauri/target/release/$bin" "$pkgdir/usr/bin/pell-browser"
   install -Dm644 packaging/aur/pell.desktop "$pkgdir/usr/share/applications/pell.desktop"
   install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/pell.png"
 }
