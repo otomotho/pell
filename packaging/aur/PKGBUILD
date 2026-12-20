@@ -13,7 +13,8 @@ sha256sums=('6d813c0e295b99b4c4fffd11aaaca5c5eb159c5bf4519b7e43ec587dd84831c5')
 
 prepare() {
   cd "pell-$pkgver"
-  cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+  # The release tarball's Cargo.lock can lag the version bump, so no --locked.
+  cargo fetch --manifest-path src-tauri/Cargo.toml
 }
 
 build() {
@@ -21,7 +22,7 @@ build() {
   pnpm install --frozen-lockfile
   pnpm build
   cd src-tauri
-  cargo build --release --locked
+  cargo build --release
 }
 
 package() {

@@ -4,15 +4,16 @@
 //! host is answered with a 403 and an empty body, so nothing downloads,
 //! nothing runs and nothing is cached.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use tauri::{AppHandle, Webview};
 #[cfg(windows)]
 use tauri::Emitter;
+use tauri::{AppHandle, Webview};
 #[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_2, ICoreWebView2WebResourceRequestedEventArgs, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, ICoreWebView2_2,
+    ICoreWebView2WebResourceRequestedEventArgs,
 };
 #[cfg(windows)]
 use webview2_com::WebResourceRequestedEventHandler;

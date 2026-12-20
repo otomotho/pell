@@ -140,8 +140,13 @@ pub trait ContentEngine: Send + Sync {
     fn discard(&mut self, id: TabId) -> Result<(), String>;
     /// Starts a find session for `query`, or moves to the next/previous match
     /// when the query did not change.
-    fn find(&mut self, app: &AppHandle, id: TabId, query: &str, forward: bool)
-    -> Result<(), String>;
+    fn find(
+        &mut self,
+        app: &AppHandle,
+        id: TabId,
+        query: &str,
+        forward: bool,
+    ) -> Result<(), String>;
     fn stop_find(&mut self, id: TabId) -> Result<(), String>;
     fn suspend(&mut self, id: TabId) -> Result<(), String>;
     fn resume(&mut self, id: TabId) -> Result<(), String>;
@@ -345,13 +350,12 @@ impl TauriEngine {
             tab.webview
                 .with_webview(move |wv| unsafe {
                     let mut playing = windows_core::BOOL::default();
-                    if let Ok(core) = wv.controller().CoreWebView2() {
-                        if let Ok(core) = core
+                    if let Ok(core) = wv.controller().CoreWebView2()
+                        && let Ok(core) = core
                             .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8>()
                         {
                             let _ = core.IsDocumentPlayingAudio(&mut playing);
                         }
-                    }
                     let _ = tx.send(playing.as_bool());
                 })
                 .map_err(|e| e.to_string())?;
@@ -461,13 +465,13 @@ fn normalize(input: &str) -> Result<tauri::Url, String> {
     if trimmed.is_empty() {
         return Err("empty address".into());
     }
-    if let Ok(url) = tauri::Url::parse(trimmed) {
-        if matches!(
+    if let Ok(url) = tauri::Url::parse(trimmed)
+        && matches!(
             url.scheme(),
             "http" | "https" | "about" | "file" | "chrome-extension" | "tauri"
-        ) {
-            return Ok(url);
-        }
+        )
+    {
+        return Ok(url);
     }
     if !trimmed.contains(char::is_whitespace) && trimmed.contains('.') {
         return tauri::Url::parse(&format!("https://{trimmed}")).map_err(|e| e.to_string());
@@ -631,12 +635,11 @@ impl ContentEngine for TauriEngine {
                             finished,
                         },
                     );
-                    if finished {
-                        if let Ok(map) = hidden.lock() {
-                            if let Some(selectors) = map.get(&id) {
-                                let _ = webview.eval(hide_js(selectors));
-                            }
-                        }
+                    if finished
+                        && let Ok(map) = hidden.lock()
+                        && let Some(selectors) = map.get(&id)
+                    {
+                        let _ = webview.eval(hide_js(selectors));
                     }
                 });
             });
@@ -666,12 +669,12 @@ impl ContentEngine for TauriEngine {
             navigate_when_ready(webview.clone(), url.clone());
         }
 
-        if let Some(previous) = self.active {
-            if let Some(tab) = self.tabs.get_mut(&previous) {
-                tab.visible = false;
-                let _ = tab.webview.hide();
-                let _ = set_memory_level(&tab.webview, true);
-            }
+        if let Some(previous) = self.active
+            && let Some(tab) = self.tabs.get_mut(&previous)
+        {
+            tab.visible = false;
+            let _ = tab.webview.hide();
+            let _ = set_memory_level(&tab.webview, true);
         }
         self.active = Some(id);
         self.tabs.insert(
@@ -788,19 +791,20 @@ impl ContentEngine for TauriEngine {
     }
 
     fn activate(&mut self, id: TabId, rect: Rect) -> Result<(), String> {
-        if let Some(previous) = self.active {
-            if previous != id {
-                if let Some(tab) = self.tabs.get_mut(&previous) {
-                    tab.visible = false;
-                    let _ = tab.webview.hide();
-                    let _ = set_memory_level(&tab.webview, true);
-                }
-            }
+        if let Some(previous) = self.active
+            && previous != id
+            && let Some(tab) = self.tabs.get_mut(&previous)
+        {
+            tab.visible = false;
+            let _ = tab.webview.hide();
+            let _ = set_memory_level(&tab.webview, true);
         }
         let tab = self.tabs.get_mut(&id).ok_or("no such tab")?;
         tab.rect = rect;
         tab.visible = true;
-        tab.webview.set_position(LogicalPosition::new(rect.x, rect.y)).map_err(|e| e.to_string())?;
+        tab.webview
+            .set_position(LogicalPosition::new(rect.x, rect.y))
+            .map_err(|e| e.to_string())?;
         tab.webview
             .set_size(LogicalSize::new(rect.width.max(1.0), rect.height.max(1.0)))
             .map_err(|e| e.to_string())?;
@@ -845,7 +849,13 @@ impl ContentEngine for TauriEngine {
         tab.webview.close().map_err(|e| e.to_string())
     }
 
-    fn find(&mut self, app: &AppHandle, id: TabId, query: &str, forward: bool) -> Result<(), String> {
+    fn find(
+        &mut self,
+        app: &AppHandle,
+        id: TabId,
+        query: &str,
+        forward: bool,
+    ) -> Result<(), String> {
         if query.is_empty() {
             return self.stop_find(id);
         }
@@ -885,14 +895,13 @@ impl ContentEngine for TauriEngine {
                     let controller = wv.controller();
                     unsafe {
                         let _ = controller.SetIsVisible(false);
-                        if let Ok(core) = controller.CoreWebView2() {
-                            if let Ok(core) = core.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3>() {
+                        if let Ok(core) = controller.CoreWebView2()
+                            && let Ok(core) = core.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3>() {
                                 let handler = webview2_com::TrySuspendCompletedHandler::create(
                                     Box::new(|_, _| Ok(())),
                                 );
                                 let _ = core.TrySuspend(&handler);
                             }
-                        }
                     }
                 })
                 .map_err(|e| e.to_string())?;
@@ -941,19 +950,19 @@ fn set_memory_level(webview: &Webview, low: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
-            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
         };
         webview
             .with_webview(move |wv| unsafe {
-                if let Ok(core) = wv.controller().CoreWebView2() {
-                    if let Ok(core) = core.cast::<ICoreWebView2_19>() {
-                        let _ = core.SetMemoryUsageTargetLevel(if low {
-                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-                        } else {
-                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-                        });
-                    }
+                if let Ok(core) = wv.controller().CoreWebView2()
+                    && let Ok(core) = core.cast::<ICoreWebView2_19>()
+                {
+                    let _ = core.SetMemoryUsageTargetLevel(if low {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                    } else {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                    });
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -1015,10 +1024,11 @@ fn resume_webview(webview: &Webview) -> Result<(), String> {
         .with_webview(|wv| unsafe {
             let controller = wv.controller();
             let _ = controller.SetIsVisible(true);
-            if let Ok(core) = controller.CoreWebView2() {
-                if let Ok(core) = core.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3>() {
-                    let _ = core.Resume();
-                }
+            if let Ok(core) = controller.CoreWebView2()
+                && let Ok(core) =
+                    core.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3>()
+            {
+                let _ = core.Resume();
             }
         })
         .map_err(|e| e.to_string())?;
@@ -1152,7 +1162,11 @@ fn find_in_webview(
 
 /// Reads a find session's match count and emits it to the chrome.
 #[cfg(windows)]
-fn emit_find(app: &AppHandle, id: TabId, find: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Find) {
+fn emit_find(
+    app: &AppHandle,
+    id: TabId,
+    find: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Find,
+) {
     let mut count = 0;
     let mut active = -1;
     unsafe {
@@ -1162,7 +1176,14 @@ fn emit_find(app: &AppHandle, id: TabId, find: &webview2_com::Microsoft::Web::We
     let app = app.clone();
     // Event handlers run on the main thread: emit from the async runtime.
     tauri::async_runtime::spawn(async move {
-        let _ = app.emit("find-result", FindResult { tab: id, count, active });
+        let _ = app.emit(
+            "find-result",
+            FindResult {
+                tab: id,
+                count,
+                active,
+            },
+        );
     });
 }
 

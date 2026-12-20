@@ -79,7 +79,7 @@ impl Storage {
 
     fn open_capped(dir: PathBuf, cap: usize) -> Self {
         let mut history = load_entries(&history_path(&dir));
-        history.sort_by(|a, b| b.at.cmp(&a.at));
+        history.sort_by_key(|a| std::cmp::Reverse(a.at));
         history.truncate(cap);
         let bookmarks = load_entries(&bookmarks_path(&dir));
         Self {
@@ -105,9 +105,10 @@ impl Storage {
         if url.is_empty() {
             return Ok(());
         }
-        let recent = self.history.iter().position(|entry| {
-            entry.url == url && at.saturating_sub(entry.at) <= MERGE_WINDOW_MS
-        });
+        let recent = self
+            .history
+            .iter()
+            .position(|entry| entry.url == url && at.saturating_sub(entry.at) <= MERGE_WINDOW_MS);
         match recent {
             Some(index) => {
                 let mut entry = self.history.remove(index);
@@ -200,10 +201,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "pell-storage-{name}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("pell-storage-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -213,11 +211,17 @@ mod tests {
         let dir = temp_dir("round-trip");
         {
             let mut storage = Storage::open(dir.clone());
-            storage.record("https://example.com", "Example", 1_000).unwrap();
-            storage.record("https://rust-lang.org", "Rust", 2_000).unwrap();
-            assert!(storage
-                .toggle_bookmark("https://example.com", "Example", 3_000)
-                .unwrap());
+            storage
+                .record("https://example.com", "Example", 1_000)
+                .unwrap();
+            storage
+                .record("https://rust-lang.org", "Rust", 2_000)
+                .unwrap();
+            assert!(
+                storage
+                    .toggle_bookmark("https://example.com", "Example", 3_000)
+                    .unwrap()
+            );
         }
         let storage = Storage::open(dir.clone());
         let history = storage.recent(10);
@@ -235,7 +239,11 @@ mod tests {
         let mut storage = Storage::open_capped(dir.clone(), 3);
         for i in 0..5u64 {
             storage
-                .record(&format!("https://example.com/{i}"), "Example", (i + 1) * 10_000)
+                .record(
+                    &format!("https://example.com/{i}"),
+                    "Example",
+                    (i + 1) * 10_000,
+                )
                 .unwrap();
         }
         let kept = storage.recent(10);
@@ -251,14 +259,20 @@ mod tests {
     fn visits_within_the_window_merge() {
         let dir = temp_dir("dedupe");
         let mut storage = Storage::open(dir.clone());
-        storage.record("https://example.com", "Example", 1_000).unwrap();
-        storage.record("https://example.com", "Example again", 2_000).unwrap();
+        storage
+            .record("https://example.com", "Example", 1_000)
+            .unwrap();
+        storage
+            .record("https://example.com", "Example again", 2_000)
+            .unwrap();
         let merged = storage.recent(10);
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].title, "Example again");
         assert_eq!(merged[0].at, 2_000);
         // A visit after the window is a new entry.
-        storage.record("https://example.com", "Later", 10_000).unwrap();
+        storage
+            .record("https://example.com", "Later", 10_000)
+            .unwrap();
         assert_eq!(storage.recent(10).len(), 2);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -267,9 +281,15 @@ mod tests {
     fn search_matches_url_and_title_case_insensitively() {
         let dir = temp_dir("search");
         let mut storage = Storage::open(dir.clone());
-        storage.record("https://example.com/a", "Alpha", 1_000).unwrap();
-        storage.record("https://other.org/b", "Beta", 2_000).unwrap();
-        storage.record("https://example.com/c", "Gamma", 3_000).unwrap();
+        storage
+            .record("https://example.com/a", "Alpha", 1_000)
+            .unwrap();
+        storage
+            .record("https://other.org/b", "Beta", 2_000)
+            .unwrap();
+        storage
+            .record("https://example.com/c", "Gamma", 3_000)
+            .unwrap();
 
         assert_eq!(storage.search("EXAMPLE", 10).len(), 2);
         assert_eq!(storage.search("beta", 10)[0].url, "https://other.org/b");
@@ -283,8 +303,12 @@ mod tests {
     fn clear_empties_history_but_keeps_bookmarks() {
         let dir = temp_dir("clear");
         let mut storage = Storage::open(dir.clone());
-        storage.record("https://example.com", "Example", 1_000).unwrap();
-        storage.toggle_bookmark("https://example.com", "Example", 1_000).unwrap();
+        storage
+            .record("https://example.com", "Example", 1_000)
+            .unwrap();
+        storage
+            .toggle_bookmark("https://example.com", "Example", 1_000)
+            .unwrap();
         storage.clear().unwrap();
         assert!(storage.recent(10).is_empty());
         assert_eq!(storage.bookmarks().len(), 1);

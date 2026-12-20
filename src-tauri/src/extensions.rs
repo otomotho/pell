@@ -59,17 +59,17 @@ pub fn installed(webview: &Webview) -> Result<Vec<InstalledExtension>, String> {
             let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
                 move |hr, list: Option<ICoreWebView2BrowserExtensionList>| {
                     let mut found = Vec::new();
-                    if hr.is_ok() {
-                        if let Some(list) = list {
-                            let mut count = 0;
-                            if list.Count(&mut count).is_ok() {
-                                for index in 0..count {
-                                    if let Ok(extension) = list.GetValueAtIndex(index) {
-                                        found.push(InstalledExtension {
-                                            id: com::get(|p| extension.Id(p)),
-                                            name: com::get(|p| extension.Name(p)),
-                                        });
-                                    }
+                    if hr.is_ok()
+                        && let Some(list) = list
+                    {
+                        let mut count = 0;
+                        if list.Count(&mut count).is_ok() {
+                            for index in 0..count {
+                                if let Ok(extension) = list.GetValueAtIndex(index) {
+                                    found.push(InstalledExtension {
+                                        id: com::get(|p| extension.Id(p)),
+                                        name: com::get(|p| extension.Name(p)),
+                                    });
                                 }
                             }
                         }
@@ -111,7 +111,8 @@ pub fn manifest_name(folder: &Path) -> Option<String> {
         .and_then(|rest| rest.strip_suffix("__"))
     {
         let manifest: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(folder.join("manifest.json")).ok()?).ok()?;
+            serde_json::from_str(&std::fs::read_to_string(folder.join("manifest.json")).ok()?)
+                .ok()?;
         let locale = manifest
             .get("default_locale")
             .and_then(|locale| locale.as_str())
@@ -189,7 +190,11 @@ pub fn parse_id(input: &str) -> Result<String, String> {
     let candidate = if let Some(rest) = trimmed.strip_prefix("chrome-extension://") {
         rest.split('/').next().unwrap_or("")
     } else if trimmed.contains('/') {
-        trimmed.trim_end_matches('/').rsplit('/').next().unwrap_or("")
+        trimmed
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
     } else {
         trimmed
     };
@@ -367,7 +372,9 @@ fn unpack(payload: &[u8], staging: &Path) -> Result<(), String> {
         let relative = file.enclosed_name().ok_or_else(|| {
             format!(
                 "the CRX contains an unsafe path: {}",
-                file.name().map(|name| name.into_owned()).unwrap_or_default()
+                file.name()
+                    .map(|name| name.into_owned())
+                    .unwrap_or_default()
             )
         })?;
         let out = staging.join(relative);
@@ -376,7 +383,10 @@ fn unpack(payload: &[u8], staging: &Path) -> Result<(), String> {
             continue;
         }
         if file.size() > budget {
-            return Err(format!("the extension is larger than {} MB", LIMIT / 1024 / 1024));
+            return Err(format!(
+                "the extension is larger than {} MB",
+                LIMIT / 1024 / 1024
+            ));
         }
         budget -= file.size();
         if let Some(parent) = out.parent() {
@@ -434,8 +444,8 @@ pub fn install(root: &Path, input: &str) -> Result<String, String> {
 #[cfg(windows)]
 fn http_get(url: &str) -> Result<Vec<u8>, String> {
     use std::ffi::c_void;
-    use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Networking::WinHttp::*;
+    use windows::core::{HSTRING, PCWSTR};
 
     struct Handle(*mut c_void);
     impl Drop for Handle {
@@ -449,7 +459,9 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
     let parsed = tauri::Url::parse(url).map_err(|e| e.to_string())?;
     let host = parsed.host_str().ok_or("the URL has no host")?;
     let secure = parsed.scheme() == "https";
-    let port = parsed.port_or_known_default().ok_or("the URL has no port")?;
+    let port = parsed
+        .port_or_known_default()
+        .ok_or("the URL has no port")?;
     let mut target = parsed.path().to_string();
     if let Some(query) = parsed.query() {
         target.push('?');
@@ -467,12 +479,7 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
         if session.0.is_null() {
             return Err("WinHttpOpen failed".into());
         }
-        let connect = Handle(WinHttpConnect(
-            session.0,
-            &HSTRING::from(host),
-            port as u16,
-            0,
-        ));
+        let connect = Handle(WinHttpConnect(session.0, &HSTRING::from(host), port, 0));
         if connect.0.is_null() {
             return Err("WinHttpConnect failed".into());
         }
@@ -554,11 +561,16 @@ mod tests {
         let id = "a".repeat(32);
         assert_eq!(parse_id(&id).unwrap(), id);
         assert_eq!(
-            parse_id(&format!("https://chromewebstore.google.com/detail/slug/{id}?hl=en"))
-                .unwrap(),
+            parse_id(&format!(
+                "https://chromewebstore.google.com/detail/slug/{id}?hl=en"
+            ))
+            .unwrap(),
             id
         );
-        assert_eq!(parse_id(&format!("chrome-extension://{id}/popup.html")).unwrap(), id);
+        assert_eq!(
+            parse_id(&format!("chrome-extension://{id}/popup.html")).unwrap(),
+            id
+        );
         assert!(parse_id("https://example.com/").is_err());
         assert!(parse_id("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz").is_err());
     }
@@ -614,4 +626,3 @@ mod tests {
         assert_eq!(id_from_bytes(&[0x00, 0x1f, 0xff]), "aabppp");
     }
 }
-
