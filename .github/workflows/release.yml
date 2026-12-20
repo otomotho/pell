@@ -1,12 +1,17 @@
 name: Release
 
-# Push a tag such as v0.1.0 (it must match the version in
-# src-tauri/tauri.conf.json) to build the NSIS + MSI installers, sign the
-# updater artifacts and draft a GitHub release with latest.json.
+# Manual: run it from the Actions tab with an existing tag (it must match the
+# version in src-tauri/tauri.conf.json). It builds the NSIS + MSI installers,
+# signs the updater artifacts and drafts a GitHub release with latest.json.
+# It is not tag-triggered: the signing key lives only on the maintainer's
+# machine, so releases are signed locally unless the secret is added.
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, e.g. v0.4.0"
+        required: true
 
 permissions:
   contents: write
@@ -49,9 +54,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Pell ${{ github.ref_name }}"
-          releaseBody: "Windows installers and updater artifacts for Pell ${{ github.ref_name }}."
+          tagName: ${{ inputs.tag }}
+          releaseName: "Pell ${{ inputs.tag }}"
+          releaseBody: "Windows installers and updater artifacts for Pell ${{ inputs.tag }}."
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
@@ -95,8 +100,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Pell ${{ github.ref_name }}"
+          tagName: ${{ inputs.tag }}
+          releaseName: "Pell ${{ inputs.tag }}"
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false
