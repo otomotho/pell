@@ -8,6 +8,8 @@ url="https://github.com/otomotho/pell-browser"
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'openssl')
 makedepends=('nodejs' 'pnpm' 'rust' 'cargo')
+# makepkg's LTO breaks ring's pregenerated assembly (undefined ring_core_* symbols).
+options=(!lto)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('1914ca5e3d6aae74f3e1aadeac7590da60d5f9eed5e7dcafa3fbbb42d2aabbbc')
 
