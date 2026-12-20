@@ -157,5 +157,6 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/packaging/aur"
           ls -l *.pkg.tar.*
-          tar -tf *.pkg.tar.* | grep -E 'usr/bin/pell|pell.desktop|128x128'
+          package=$(ls *.pkg.tar.zst | head -1)
+          tar -tf "$package" | grep -E 'usr/bin/pell-browser|pell\.desktop|128x128'
 
