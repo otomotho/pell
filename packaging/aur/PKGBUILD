@@ -9,16 +9,16 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'openssl')
 makedepends=('nodejs' 'pnpm' 'rust' 'cargo')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('6d813c0e295b99b4c4fffd11aaaca5c5eb159c5bf4519b7e43ec587dd84831c5')
+sha256sums=('1914ca5e3d6aae74f3e1aadeac7590da60d5f9eed5e7dcafa3fbbb42d2aabbbc')
 
 prepare() {
-  cd "pell-$pkgver"
+  cd "$pkgname-$pkgver"
   # The release tarball's Cargo.lock can lag the version bump, so no --locked.
   cargo fetch --manifest-path src-tauri/Cargo.toml
 }
 
 build() {
-  cd "pell-$pkgver"
+  cd "$pkgname-$pkgver"
   pnpm install --frozen-lockfile
   pnpm build
   cd src-tauri
@@ -26,7 +26,7 @@ build() {
 }
 
 package() {
-  cd "pell-$pkgver"
+  cd "$pkgname-$pkgver"
   install -Dm755 src-tauri/target/release/pell-browser "$pkgdir/usr/bin/pell-browser"
   install -Dm644 packaging/aur/pell.desktop "$pkgdir/usr/share/applications/pell.desktop"
   install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/pell.png"
