@@ -36,7 +36,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/otomotho/pell/releases/latest/download/latest.json"
+        "https://github.com/otomotho/pell-browser/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2QjhBMkU1NjY5NDU2M0UKUldRK1ZwUm01YUs0RmhrSmpTUlpFOGY2Kzk4SlhxZUUxNEZCbVdNdm5Sam90WjIreTVxUGVuWXQK",
       "windows": {

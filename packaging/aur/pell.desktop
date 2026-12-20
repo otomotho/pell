@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Pell
 Comment=A small, quiet web browser
-Exec=pell %U
+Exec=pell-browser %U
 Icon=pell
 Terminal=false
 Type=Application

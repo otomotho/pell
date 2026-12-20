@@ -1,10 +1,10 @@
 # Maintainer: Thomas <thomas.dumenil@hotmail.fr>
-pkgname=pell
+pkgname=pell-browser
 pkgver=0.3.0
 pkgrel=1
 pkgdesc="A small, quiet web browser (Tauri over the system webview)"
 arch=('x86_64')
-url="https://github.com/otomotho/pell"
+url="https://github.com/otomotho/pell-browser"
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'openssl')
 makedepends=('nodejs' 'pnpm' 'rust' 'cargo')
@@ -27,7 +27,7 @@ build() {
 
 package() {
   cd "pell-$pkgver"
-  install -Dm755 src-tauri/target/release/pell "$pkgdir/usr/bin/pell"
+  install -Dm755 src-tauri/target/release/pell-browser "$pkgdir/usr/bin/pell-browser"
   install -Dm644 packaging/aur/pell.desktop "$pkgdir/usr/share/applications/pell.desktop"
   install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/pell.png"
 }

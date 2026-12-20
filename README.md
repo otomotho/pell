@@ -117,7 +117,7 @@ repository secrets used by `release.yml`:
 release. The endpoint is already set to this repository's latest release:
 
 ```json
-"endpoints": ["https://github.com/otomotho/pell/releases/latest/download/latest.json"]
+"endpoints": ["https://github.com/otomotho/pell-browser/releases/latest/download/latest.json"]
 ```
 
 Any HTTPS host works (S3, Cloudflare R2, a static site): upload `latest.json`

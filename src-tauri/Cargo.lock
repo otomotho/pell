@@ -2390,7 +2390,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pell"
+name = "pell-browser"
 version = "0.3.0"
 dependencies = [
  "flate2",
