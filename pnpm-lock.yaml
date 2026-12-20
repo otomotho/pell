@@ -25,7 +25,7 @@ importers:
         specifier: ^3.0.10
         version: 3.0.11(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4))
       '@sveltejs/kit':
-        specifier: ^2.65.1
+        specifier: 2.70.4
         version: 2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4))(svelte@5.61.1)(typescript@6.0.3)(vite@8.4.4)
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.1.2

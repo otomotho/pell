@@ -22,7 +22,8 @@ build() {
   pnpm install --frozen-lockfile
   pnpm build
   cd src-tauri
-  cargo build --release
+  # LTO makes ring's assembly symbols disappear at link time on Linux.
+  CARGO_PROFILE_RELEASE_LTO=false cargo build --release
 }
 
 package() {

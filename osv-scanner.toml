@@ -1,0 +1,40 @@
+# Advisories that cannot be fixed right now, each with a reason and an expiry.
+# The OSV scanner reads this file with --config (see .github/workflows/security.yml).
+
+[[IgnoredVulns]]
+# @sveltejs/kit and its cookie dependency: build-time toolchain only, never
+# shipped in the app. The fix is SvelteKit 3, which needs its own migration.
+id = "GHSA-27mw-82g8-phjj"
+reason = "dev-only SvelteKit build toolchain; fixed in SvelteKit 3, migration planned"
+ignoreUntil = 2027-06-01
+
+[[IgnoredVulns]]
+id = "GHSA-3r8g-jcqq-3p5j"
+reason = "dev-only SvelteKit build toolchain; fixed in SvelteKit 3, migration planned"
+ignoreUntil = 2027-06-01
+
+[[IgnoredVulns]]
+id = "GHSA-6cf5-gc4q-fm3x"
+reason = "dev-only SvelteKit build toolchain; fixed in SvelteKit 3, migration planned"
+ignoreUntil = 2027-06-01
+
+[[IgnoredVulns]]
+id = "GHSA-pfhg-q3qv-9q6r"
+reason = "dev-only SvelteKit build toolchain; fixed in SvelteKit 3, migration planned"
+ignoreUntil = 2027-06-01
+
+[[IgnoredVulns]]
+id = "GHSA-pxg6-pf52-xh8x"
+reason = "cookie via the dev-only SvelteKit toolchain; no update possible within its range"
+ignoreUntil = 2027-06-01
+
+[[IgnoredVulns]]
+# zvariant comes with zbus, a Tauri dependency on Linux only.
+id = "RUSTSEC-2026-0370"
+reason = "transitive Linux-only Tauri dependency; no fixed version in the current graph"
+ignoreUntil = 2027-06-01
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "transitive Linux-only Tauri dependency; no fixed version in the current graph"
+ignoreUntil = 2027-06-01
