@@ -66,7 +66,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Scan the lockfiles
-        uses: google/osv-scanner-action/osv-scanner-action@v2
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.0
         with:
           scan-args: |-
             --lockfile=src-tauri/Cargo.lock
