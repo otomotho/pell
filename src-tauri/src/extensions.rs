@@ -3,17 +3,23 @@
 //! profile tells us the id each one got, which the popup needs.
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::sync::mpsc;
+#[cfg(windows)]
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tauri::Webview;
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_13, ICoreWebView2BrowserExtensionList, ICoreWebView2Profile7,
 };
+#[cfg(windows)]
 use webview2_com::ProfileGetBrowserExtensionsCompletedHandler;
+#[cfg(windows)]
 use windows_core::Interface;
 
+#[cfg(windows)]
 use crate::com;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -34,6 +40,7 @@ pub struct ExtensionEntry {
 }
 
 /// Lists the extensions WebView2 loaded for this profile.
+#[cfg(windows)]
 pub fn installed(webview: &Webview) -> Result<Vec<InstalledExtension>, String> {
     let (tx, rx) = mpsc::channel();
     webview
@@ -76,6 +83,12 @@ pub fn installed(webview: &Webview) -> Result<Vec<InstalledExtension>, String> {
         .map_err(|e| e.to_string())?;
     rx.recv_timeout(Duration::from_secs(10))
         .map_err(|_| "listing extensions timed out".to_string())
+}
+
+/// Other platforms do not load Chrome extensions through the engine.
+#[cfg(not(windows))]
+pub fn installed(_webview: &Webview) -> Result<Vec<InstalledExtension>, String> {
+    Ok(Vec::new())
 }
 
 /// The popup page an extension declares in its manifest.

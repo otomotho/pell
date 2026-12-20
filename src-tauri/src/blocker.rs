@@ -7,13 +7,19 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use tauri::{AppHandle, Emitter, Webview};
+use tauri::{AppHandle, Webview};
+#[cfg(windows)]
+use tauri::Emitter;
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_2, ICoreWebView2WebResourceRequestedEventArgs, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
 };
+#[cfg(windows)]
 use webview2_com::WebResourceRequestedEventHandler;
+#[cfg(windows)]
 use windows_core::{HSTRING, Interface};
 
+#[cfg(windows)]
 use crate::com;
 
 /// Hosts (and their subdomains) blocked before a request is made.
@@ -46,6 +52,7 @@ impl Blocker {
         self.blocked.load(Ordering::Relaxed)
     }
 
+    #[cfg(windows)]
     fn blocks(&self, uri: &str) -> bool {
         let Some(host) = tauri::Url::parse(uri)
             .ok()
@@ -59,6 +66,7 @@ impl Blocker {
     }
 
     /// Filters every request of `webview`; blocked hosts never reach the network.
+    #[cfg(windows)]
     pub fn install(&self, webview: &Webview, tab_id: u32, app: AppHandle) -> Result<(), String> {
         let blocker = self.clone();
         webview
@@ -105,5 +113,11 @@ impl Blocker {
                 let _ = core.add_WebResourceRequested(&handler, &mut token);
             })
             .map_err(|e| e.to_string())
+    }
+
+    /// Other platforms have no WebView2 request hook yet: nothing is blocked.
+    #[cfg(not(windows))]
+    pub fn install(&self, _webview: &Webview, _tab_id: u32, _app: AppHandle) -> Result<(), String> {
+        Ok(())
     }
 }

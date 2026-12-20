@@ -15,6 +15,7 @@ use tauri::{
 };
 
 use crate::blocker::Blocker;
+#[cfg(windows)]
 use crate::com;
 
 #[cfg(windows)]
@@ -67,6 +68,7 @@ pub struct PermissionRequest {
 }
 
 /// A permission request held open while the bubble is shown.
+#[cfg(windows)]
 struct WaitingPermission {
     deferer: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
     args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
@@ -75,8 +77,10 @@ struct WaitingPermission {
 // WebView2 interfaces are apartment-bound, not thread-safe. This one is only
 // ever touched from the main thread (see `resolve_permission`); moving it into
 // the shared map is what `Send` is for here.
+#[cfg(windows)]
 unsafe impl Send for WaitingPermission {}
 
+#[cfg(windows)]
 type PendingPermissions = std::sync::Arc<Mutex<HashMap<u32, WaitingPermission>>>;
 
 /// A `target=_blank` link or `window.open` call: the chrome opens it as a tab.
@@ -188,7 +192,9 @@ pub struct TauriEngine {
     /// WebView2 user data folder for private tabs, wiped at startup.
     private_profile: PathBuf,
     blocker: Blocker,
+    #[cfg(windows)]
     permissions: PendingPermissions,
+    #[cfg(windows)]
     next_permission: Arc<AtomicU32>,
     /// The extension popup, drawn over the page.
     popup: Option<Webview>,
@@ -210,7 +216,9 @@ impl TauriEngine {
             extensions,
             private_profile,
             blocker: Blocker::default(),
+            #[cfg(windows)]
             permissions: PendingPermissions::default(),
+            #[cfg(windows)]
             next_permission: Arc::new(AtomicU32::new(1)),
             popup: None,
         }
@@ -305,15 +313,23 @@ impl TauriEngine {
         id: u32,
         allow: bool,
     ) -> Result<(), String> {
-        let waiting = self
-            .permissions
-            .lock()
-            .map_err(|_| "permissions lock poisoned")?
-            .remove(&id)
-            .ok_or("no such permission request")?;
-        // The WebView2 objects belong to the UI thread.
-        app.run_on_main_thread(move || complete_permission(waiting, allow))
-            .map_err(|e| e.to_string())
+        #[cfg(windows)]
+        {
+            let waiting = self
+                .permissions
+                .lock()
+                .map_err(|_| "permissions lock poisoned")?
+                .remove(&id)
+                .ok_or("no such permission request")?;
+            // The WebView2 objects belong to the UI thread.
+            app.run_on_main_thread(move || complete_permission(waiting, allow))
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (app, id, allow);
+            Err("permission requests are not supported on this platform".into())
+        }
     }
 
     pub fn blocked(&self) -> u32 {
@@ -323,25 +339,36 @@ impl TauriEngine {
     /// Whether a tab is playing audio; such a tab is never put to sleep.
     pub fn playing_audio(&self, id: TabId) -> Result<bool, String> {
         let tab = self.tabs.get(&id).ok_or("no such tab")?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        tab.webview
-            .with_webview(move |wv| unsafe {
-                let mut playing = windows_core::BOOL::default();
-                if let Ok(core) = wv.controller().CoreWebView2() {
-                    if let Ok(core) = core
-                        .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8>()
-                    {
-                        let _ = core.IsDocumentPlayingAudio(&mut playing);
+        #[cfg(windows)]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tab.webview
+                .with_webview(move |wv| unsafe {
+                    let mut playing = windows_core::BOOL::default();
+                    if let Ok(core) = wv.controller().CoreWebView2() {
+                        if let Ok(core) = core
+                            .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8>()
+                        {
+                            let _ = core.IsDocumentPlayingAudio(&mut playing);
+                        }
                     }
-                }
-                let _ = tx.send(playing.as_bool());
-            })
-            .map_err(|e| e.to_string())?;
-        rx.recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|_| "audio state timed out".to_string())
+                    let _ = tx.send(playing.as_bool());
+                })
+                .map_err(|e| e.to_string())?;
+            rx.recv_timeout(std::time::Duration::from_secs(5))
+                .map_err(|_| "audio state timed out".to_string())
+        }
+        #[cfg(not(windows))]
+        {
+            // No audio-state query yet: report "not playing" so the caller
+            // keeps its normal sleeping policy.
+            let _ = tab;
+            Ok(false)
+        }
     }
 
     /// Holds every permission request open and asks the chrome about it.
+    #[cfg(windows)]
     fn watch_permissions(&self, webview: &Webview, tab: TabId, app: &AppHandle) {
         let permissions = self.permissions.clone();
         let next = self.next_permission.clone();
@@ -378,26 +405,43 @@ impl TauriEngine {
         });
     }
 
+    /// Other platforms have no permission-request hook yet.
+    #[cfg(not(windows))]
+    fn watch_permissions(&self, _webview: &Webview, _tab: TabId, _app: &AppHandle) {}
+
     /// Runs a navigation command (back, forward, reload) on a tab.
     fn history(&self, id: TabId, action: HistoryAction) -> Result<(), String> {
         let tab = self.tabs.get(&id).ok_or("no such tab")?;
-        tab.webview
-            .with_webview(move |wv| unsafe {
-                if let Ok(core) = wv.controller().CoreWebView2() {
-                    match action {
-                        HistoryAction::Back => {
-                            let _ = core.GoBack();
-                        }
-                        HistoryAction::Forward => {
-                            let _ = core.GoForward();
-                        }
-                        HistoryAction::Reload => {
-                            let _ = core.Reload();
+        #[cfg(windows)]
+        {
+            tab.webview
+                .with_webview(move |wv| unsafe {
+                    if let Ok(core) = wv.controller().CoreWebView2() {
+                        match action {
+                            HistoryAction::Back => {
+                                let _ = core.GoBack();
+                            }
+                            HistoryAction::Forward => {
+                                let _ = core.GoForward();
+                            }
+                            HistoryAction::Reload => {
+                                let _ = core.Reload();
+                            }
                         }
                     }
-                }
-            })
-            .map_err(|e| e.to_string())
+                })
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(windows))]
+        {
+            // No WebView2 controller to drive: ask the page itself.
+            let script = match action {
+                HistoryAction::Back => "history.back()",
+                HistoryAction::Forward => "history.forward()",
+                HistoryAction::Reload => "location.reload()",
+            };
+            tab.webview.eval(script).map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -920,6 +964,7 @@ fn set_memory_level(webview: &Webview, low: bool) -> Result<(), String> {
 }
 
 /// Completes a held permission request. Must run on the UI thread.
+#[cfg(windows)]
 fn complete_permission(waiting: WaitingPermission, allow: bool) {
     unsafe {
         let allow_state =
@@ -934,6 +979,7 @@ fn complete_permission(waiting: WaitingPermission, allow: bool) {
 }
 
 /// Human name of a WebView2 permission kind.
+#[cfg(windows)]
 fn permission_name(
     kind: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_KIND,
 ) -> &'static str {
