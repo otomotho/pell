@@ -4,6 +4,7 @@
 //! for tabs, bounds and page actions; the engine does the rest.
 
 mod blocker;
+#[cfg(windows)]
 mod com;
 mod engine;
 mod extensions;

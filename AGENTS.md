@@ -87,6 +87,29 @@ pnpm test:smoke       # CDP end-to-end test, see below
 - A collapsed group still shows its active tab; activating a tab expands its group.
 - Empty groups are removed when their last tab closes or leaves.
 
+## Platforms
+
+- Windows is the supported platform: WebView2 provides the content engine,
+  the ad-blocker request hook, extensions, permission requests, find,
+  suspend/resume, the audio-state query and process memory.
+- Linux and macOS are kept compiling (`cargo check` in CI) but are not
+  feature-complete. Every WebView2 item is behind `#[cfg(windows)]`:
+  `com.rs` (module gated in `lib.rs`), the WebView2 half of `blocker.rs`,
+  `engine.rs` and `extensions.rs`. On those platforms:
+  - tabs, navigation, layouts, popups and downloads use the cross-platform
+    Tauri/wry APIs;
+  - back/forward/reload are driven through `eval` on the page;
+  - the ad blocker does nothing, extension listing returns an empty list and
+    installing an extension fails with a clear error;
+  - permission requests, find, suspend/resume, the audio-state query and the
+    memory reading are no-ops or return a "not supported on this platform"
+    error (`memory.rs` has had its non-Windows stub since the start).
+- Keep the `ContentEngine` trait as the seam: platform code stays in
+  `engine.rs`, the chrome never learns about platforms.
+- The Windows-only crates (`webview2-com`, `windows-core`, `windows`) stay
+  under `[target.'cfg(windows)'.dependencies]`; never move them to the general
+  dependency list.
+
 ## Known limits
 
 - Private tabs run in their own WebView2 environment (`PrivateProfile`, wiped
