@@ -20,11 +20,18 @@
     /// The site's icon URL, when it declares one.
     favicon: string | null;
   };
-  type TabGroup = { id: number; name: string; color: string; collapsed: boolean };
+  type TabGroup = {
+    id: number;
+    name: string;
+    color: string;
+    collapsed: boolean;
+    /// Made by the automatic grouping, so it may be reorganized.
+    auto: boolean;
+  };
   type TabInfo = { id: number; url: string; title: string; finished: boolean; favicon: string | null };
   type HistoryEntry = { url: string; title: string; at: number };
   type Rect = { x: number; y: number; width: number; height: number };
-  type SessionGroup = { name: string; color: string; collapsed: boolean };
+  type SessionGroup = { name: string; color: string; collapsed: boolean; auto?: boolean };
   type Session = {
     tabs: string[];
     active: number | null;
@@ -279,7 +286,7 @@
       const session: Session = {
         tabs: savable.map((t) => t.url),
         active: active >= 0 ? active : null,
-        groups: groups.map(({ name, color, collapsed }) => ({ name, color, collapsed })),
+        groups: groups.map(({ name, color, collapsed, auto }) => ({ name, color, collapsed, auto })),
         tabGroups: savable.map((t) => {
           if (t.groupId === null) return null;
           const index = groups.findIndex((g) => g.id === t.groupId);
@@ -852,12 +859,21 @@
     if (!autoGroups) return;
     let changed = false;
     for (const tab of tabs) {
-      if (tab.groupId !== null) continue;
+      const current = groups.find((g) => g.id === tab.groupId);
+      // A group the user made by hand is never reorganized.
+      if (current && !current.auto) continue;
       const category = categoryFor(tab.url);
-      if (!category) continue;
-      let group = groups.find((g) => g.name === category.name);
+      if (!category) {
+        if (current?.auto) {
+          tab.groupId = null;
+          changed = true;
+        }
+        continue;
+      }
+      if (current?.name === category.name) continue;
+      let group = groups.find((g) => g.name === category.name && g.auto);
       if (!group) {
-        group = makeGroup(category.name);
+        group = makeGroup(category.name, true);
         group.color = category.color;
         // A fresh auto group stays folded: one slim line, not a wall of tabs.
         group.collapsed = true;
@@ -877,12 +893,13 @@
     if (autoGroups) autoGroupTabs();
   }
 
-  function makeGroup(name: string): TabGroup {
+  function makeGroup(name: string, auto = false): TabGroup {
     groups.push({
       id: nextGroupId++,
       name,
       color: GROUP_COLORS[groups.length % GROUP_COLORS.length],
       collapsed: false,
+      auto,
     });
     return groups[groups.length - 1];
   }
@@ -1005,6 +1022,7 @@
         name: group.name || "Group",
         color: group.color || GROUP_COLORS[0],
         collapsed: !!group.collapsed,
+        auto: !!group.auto,
       }));
       const indices = session.tabGroups ?? [];
       tabs = tabs.map((tab, index) => {
@@ -1446,22 +1464,45 @@
   </div>
 {/snippet}
 
-{#snippet tabList()}
-  {#each ungroupedTabs() as tab (tab.id)}
-    {@render tabButton(tab)}
-  {/each}
-  {#each groups as group (group.id)}
-    <div class="group" style="--group-color: {group.color}">
-      {@render groupHeader(group)}
-      {#if visibleGroupTabs(group.id).length > 0}
-        <div class="group-tabs">
-          {#each visibleGroupTabs(group.id) as tab (tab.id)}
-            {@render tabButton(tab)}
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/each}
+{#snippet tabList(inline: boolean)}
+  {#if inline}
+    {#each ungroupedTabs() as tab (tab.id)}
+      {@render tabButton(tab)}
+    {/each}
+    {#each groups as group (group.id)}
+      <button
+        class="group-chip"
+        class:open={!group.collapsed}
+        type="button"
+        onclick={() => toggleGroup(group.id)}
+        title={group.collapsed ? `Expand ${group.name}` : `Collapse ${group.name}`}
+        style="--group-color: {group.color}"
+      >
+        <span class="group-dot" style="background: {group.color}"></span>
+        <span class="group-chip-name">{group.name}</span>
+        <span class="group-count">{tabsInGroup(group.id).length}</span>
+      </button>
+      {#each visibleGroupTabs(group.id) as tab (tab.id)}
+        {@render tabButton(tab)}
+      {/each}
+    {/each}
+  {:else}
+    {#each ungroupedTabs() as tab (tab.id)}
+      {@render tabButton(tab)}
+    {/each}
+    {#each groups as group (group.id)}
+      <div class="group" style="--group-color: {group.color}">
+        {@render groupHeader(group)}
+        {#if visibleGroupTabs(group.id).length > 0}
+          <div class="group-tabs">
+            {#each visibleGroupTabs(group.id) as tab (tab.id)}
+              {@render tabButton(tab)}
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/each}
+  {/if}
   <button id="new-tab" class="new" onclick={() => newTab()} title="New tab">+</button>
   <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">P</button>
 {/snippet}
@@ -1510,12 +1551,12 @@
   {/if}
 
   {#if !sidebar}
-    <nav class="tabs">{@render tabList()}</nav>
+    <nav class="tabs">{@render tabList(true)}</nav>
   {/if}
 
   <div class="middle">
     {#if sidebar}
-      <aside class="side">{@render tabList()}</aside>
+      <aside class="side">{@render tabList(false)}</aside>
     {/if}
 
     <div class="main">
@@ -2033,6 +2074,39 @@
 
   .side .group {
     width: 100%;
+  }
+
+  .group-chip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 6px;
+    background: #1f1f25;
+    color: #c9c9d0;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .group-chip:hover {
+    background: #26262c;
+  }
+
+  /* A hairline in the group colour shows that its tabs are expanded. */
+  .group-chip.open {
+    box-shadow: inset 0 -2px 0 var(--group-color);
+    color: #e6e6e6;
+  }
+
+  .group-chip-name {
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .side .group-tabs {

@@ -23,6 +23,9 @@ pub struct SessionGroup {
     pub name: String,
     pub color: String,
     pub collapsed: bool,
+    /// Made by the automatic grouping: it may be reorganized on restore.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 /// What comes back at launch: the tabs that were open, the one in front and
