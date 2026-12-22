@@ -276,6 +276,9 @@
         if (event.key === "Escape") send("close");
       });
 
+      // A click anywhere else takes the focus away: the panel goes.
+      window.addEventListener("blur", () => send("close"));
+
       invoke("blocked_count").then((n) => (document.getElementById("blocked").textContent = n + " ads blocked")).catch(() => {});
       invoke("memory_usage").then((b) => (document.getElementById("memory").textContent = Math.round(b / 1024 / 1024) + " MB")).catch(() => {});
 
