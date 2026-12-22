@@ -14,7 +14,7 @@ mod storage;
 use std::path::PathBuf;
 
 use engine::{ContentEngine, LayoutEntry, Rect, TabInfo, TabLayout, Tabs};
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 /// A tab group as saved in the session. Tabs point at it by index.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -251,6 +251,34 @@ async fn toggle_extension_popup(
         .lock()
         .map_err(|_| "tabs lock poisoned".to_string())?
         .toggle_extension_popup(&app, &url, rect)
+}
+
+#[tauri::command]
+async fn toggle_menu(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    url: String,
+    rect: Rect,
+) -> Result<bool, String> {
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .toggle_menu(&app, &url, rect)
+}
+
+#[tauri::command]
+async fn menu_action(
+    app: AppHandle,
+    tabs: State<'_, Tabs>,
+    action: String,
+) -> Result<(), String> {
+    app.emit_to("main", "menu-action", action)
+        .map_err(|e| e.to_string())?;
+    tabs.0
+        .lock()
+        .map_err(|_| "tabs lock poisoned".to_string())?
+        .close_menu();
+    Ok(())
 }
 
 #[tauri::command]
@@ -509,6 +537,8 @@ pub fn run() {
             open_popup,
             tab_playing_audio,
             toggle_extension_popup,
+            toggle_menu,
+            menu_action,
             resolve_permission,
             memory_usage,
             wipe_private_profile,

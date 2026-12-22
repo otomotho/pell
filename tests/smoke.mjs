@@ -49,21 +49,20 @@ try {
     "the chrome UI",
   );
 
-  // A fixed sleep policy: the idle test at the end turns it on itself.
+  // The settings menu is a webview over the page: openMenu returns its page.
   async function openMenu() {
-    if ((await chrome.locator(".menu").count()) > 0) return;
+    let panel = pages().find((p) => p.url().endsWith("/menu.html"));
+    if (panel) return panel;
     await chrome.click("#menu-toggle");
-    await chrome
-      .locator(".menu")
-      .waitFor({ timeout: 5000 })
-      .catch(async () => {
-        await chrome.click("#menu-toggle");
-        await chrome.locator(".menu").waitFor({ timeout: 5000 });
-      });
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      panel = pages().find((p) => p.url().endsWith("/menu.html"));
+      if (panel) return panel;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error("the menu panel did not open");
   }
-  await openMenu();
-  await chrome.selectOption("#sleep-after", "0");
-  await chrome.click("#menu-toggle");
+  await (await openMenu()).selectOption("#sleep-after", "0");
 
   // One tab opens at launch; a second one comes from the + button.
   await until(
@@ -114,10 +113,9 @@ try {
   console.log("PASS: back and forward work");
 
   // The fixture loads an image from a blocklisted host: it must never leave.
-  await openMenu();
   await until(
-    () =>
-      chrome
+    async () =>
+      (await openMenu())
         .locator("#blocked")
         .evaluate((el) => /Ads blocked: [1-9]/.test(el.textContent ?? "")),
     "the ad blocker to count a blocked request",
@@ -135,9 +133,9 @@ try {
   console.log("PASS: extension content script runs in the page");
 
   // Hide a selector from the chrome and check the page really lost it.
-  await openMenu();
-  await chrome.fill("#hide-input", "h1");
-  await chrome.press("#hide-input", "Enter");
+  const hidePanel = await openMenu();
+  await hidePanel.fill("#hide-input", "h1");
+  await hidePanel.click("#hide-button");
   const hidden = await until(
     () =>
       page.evaluate(() => {
@@ -173,8 +171,7 @@ try {
   console.log("PASS: tabs are separate documents");
 
   // Sleep the page, then come back to it: WebView2 must resume it intact.
-  await openMenu();
-  await chrome.click("#sleep");
+  await (await openMenu()).click("#sleep");
   await chrome.locator(".tab .title").nth(0).click();
   await chrome.locator(".tab .title").nth(1).click();
   const alive = await Promise.race([
@@ -187,16 +184,14 @@ try {
   // Tabs can live on the side, and the pages follow the new content area.
   // Start from the strip on top, whatever the saved preference is.
   if ((await chrome.locator("aside.side").count()) > 0) {
-    await openMenu();
-    await chrome.click("#sidebar");
+    await (await openMenu()).click("#sidebar");
     await new Promise((r) => setTimeout(r, 300));
   }
   const layoutBefore = await chrome.evaluate(() =>
     window.__TAURI_INTERNALS__.invoke("tab_layout"),
   );
   const activeBefore = layoutBefore.find((t) => t.visible);
-  await openMenu();
-  await chrome.click("#sidebar");
+  await (await openMenu()).click("#sidebar");
   await until(
     async () => {
       const layout = await chrome.evaluate(() =>
@@ -211,7 +206,7 @@ try {
   const sideTabs = await chrome.locator("aside.side .tab").count();
   if (sideTabs < 2) throw new Error(`expected tabs in the side panel, found ${sideTabs}`);
   console.log("PASS: tabs move to the side panel");
-  await chrome.click("#sidebar");
+  await (await openMenu()).click("#sidebar");
 
   // Split view: up to four pages, with a draggable divider.
   await chrome.click("#new-tab");
@@ -223,12 +218,11 @@ try {
       await chrome.evaluate(() => window.__TAURI_INTERNALS__.invoke("tab_layout"))
     ).filter((t) => t.visible);
 
-  await openMenu();
-  await chrome.click("#split");
+  await (await openMenu()).click("#split");
   await until(async () => (await visiblePanes()).length === 2, "two panes");
-  await chrome.click("#add-pane");
+  await (await openMenu()).click("#add-pane");
   await until(async () => (await visiblePanes()).length === 3, "three panes");
-  await chrome.click("#add-pane");
+  await (await openMenu()).click("#add-pane");
   const four = await until(async () => {
     const panes = await visiblePanes();
     return panes.length === 4 ? panes : null;
@@ -250,12 +244,11 @@ try {
   }, "the divider to resize the panes");
   console.log("PASS: the divider resizes the panes");
 
-  await chrome.click("#split");
+  await (await openMenu()).click("#split");
   await until(async () => (await visiblePanes()).length === 1, "split view to close");
 
   // The extension popup opens as its own extension page.
-  await openMenu();
-  await chrome.click("#extensions-toggle");
+  await (await openMenu()).click("#extensions-toggle");
   await chrome.click('button.popup[data-name="test-extension"]');
   const popup = await until(
     () =>
@@ -300,20 +293,19 @@ try {
   console.log("PASS: the session is saved");
 
   // Idle background tabs unload, and a click brings them back.
-  await openMenu();
-  await openMenu();
-  if (await chrome.locator("#keep-site").evaluate((el) => el.classList.contains("on"))) {
-    await chrome.click("#keep-site");
+  const sleepPanel = await openMenu();
+  if (await sleepPanel.locator("#keep-site").evaluate((el) => el.classList.contains("on"))) {
+    await sleepPanel.click("#keep-site");
   }
-  const previousSleep = await chrome.locator("#sleep-after").inputValue();
-  await chrome.selectOption("#sleep-after", "10");
+  const previousSleep = await sleepPanel.locator("#sleep-after").inputValue();
+  await sleepPanel.selectOption("#sleep-after", "10");
   await until(
     async () => (await chrome.locator(".tab.sleeping").count()) > 0,
     "an idle tab to sleep",
     60000,
   );
   // Stop the policy so no other tab sleeps while we watch this one wake.
-  await chrome.selectOption("#sleep-after", "0");
+  await (await openMenu()).selectOption("#sleep-after", "0");
   const sleepingBefore = await chrome.locator(".tab.sleeping").count();
   await chrome.locator(".tab.sleeping .title").first().click();
   await until(
@@ -321,7 +313,7 @@ try {
     "the sleeping tab to wake",
     30000,
   );
-  await chrome.selectOption("#sleep-after", previousSleep);
+  await (await openMenu()).selectOption("#sleep-after", previousSleep);
   console.log("PASS: idle tabs sleep and wake on click");
 
   // Middle click closes a tab.

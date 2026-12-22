@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Menu</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #1b1b1f;
+        color: #e6e6e6;
+      }
+      body {
+        overflow-y: auto;
+      }
+      .menu {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding: 6px;
+      }
+      button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 32px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: #26262c;
+      }
+      button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      .label {
+        flex: 1;
+      }
+      .key {
+        color: #77777f;
+        font-size: 11px;
+      }
+      hr {
+        width: 100%;
+        margin: 4px 0;
+        border: none;
+        border-top: 1px solid #222228;
+      }
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+      }
+      .field label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        color: #9a9aa3;
+      }
+      input,
+      select {
+        height: 26px;
+        padding: 0 8px;
+        border: 1px solid #2f2f36;
+        border-radius: 6px;
+        background: #101014;
+        color: inherit;
+        font: inherit;
+        font-size: 12px;
+        outline: none;
+      }
+      #hide-input {
+        flex: 1;
+        border-radius: 999px;
+      }
+      #memory-budget {
+        width: 64px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="menu">
+      <button id="menu-new-tab" data-action="new-tab"><span class="label">New tab</span><span class="key">Ctrl+T</span></button>
+      <button id="menu-new-private" data-action="new-private"><span class="label">New private tab</span><span class="key">Ctrl+Shift+N</span></button>
+      <hr />
+      <button id="extensions-toggle" data-action="extensions"><span class="label">Extensions</span></button>
+      <button id="history-toggle" data-action="history"><span class="label">History</span><span class="key">Ctrl+Y</span></button>
+      <button id="bookmarks-toggle" data-action="bookmarks"><span class="label">Bookmarks</span><span class="key">Ctrl+Shift+B</span></button>
+      <button id="downloads-toggle" data-action="downloads"><span class="label">Downloads</span></button>
+      <hr />
+      <button id="new-group" data-action="new-group"><span class="label">New group</span></button>
+      <button id="group-by-site" data-action="group-by-site"><span class="label">Group by site</span></button>
+      <button id="auto-groups" data-action="auto-groups"><span class="label">Auto group</span></button>
+      <hr />
+      <button id="sidebar" data-action="sidebar"><span class="label">Sidebar</span></button>
+      <button id="split" data-action="split"><span class="label">Split</span></button>
+      <button id="add-pane" data-action="add-pane"><span class="label">Add pane</span></button>
+      <hr />
+      <button id="sleep" data-action="sleep"><span class="label">Sleep this tab</span></button>
+      <button id="sleep-rest" data-action="sleep-rest"><span class="label">Sleep every other tab</span></button>
+      <button id="keep-site" data-action="keep-site"><span class="label">Keep site awake</span></button>
+      <div class="field">
+        <input id="hide-input" placeholder="Hide a selector…" spellcheck="false" />
+        <button id="hide-button" data-action="hide">Hide</button>
+      </div>
+      <hr />
+      <div class="field">
+        <label>
+          Sleep after
+          <select id="sleep-after">
+            <option value="10">10 s</option>
+            <option value="60">1 min</option>
+            <option value="600">10 min</option>
+            <option value="0">never</option>
+          </select>
+        </label>
+        <label>
+          Budget
+          <input id="memory-budget" type="number" min="0" step="128" />
+          MB
+        </label>
+      </div>
+      <div class="field info"><span id="blocked"></span><span id="memory"></span></div>
+      <hr />
+      <button id="check-updates" data-action="check-updates"><span class="label">Check for updates</span></button>
+      <button data-action="install-update" id="install-update" hidden><span class="label">Install &amp; restart</span></button>
+    </div>
+
+    <script>
+      const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+      const send = (action) => invoke("menu_action", { action }).catch((error) => {
+        document.title = "error: " + error;
+      });
+
+      document.querySelectorAll("[data-action]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const action = button.dataset.action;
+          if (action === "hide") {
+            const selector = document.getElementById("hide-input").value.trim();
+            if (selector) send("hide:" + selector);
+            return;
+          }
+          send(action);
+        });
+      });
+
+      const sleepAfter = document.getElementById("sleep-after");
+      sleepAfter.value = localStorage.getItem("sleep-after") ?? "600";
+      sleepAfter.addEventListener("change", () => {
+        localStorage.setItem("sleep-after", sleepAfter.value);
+        send("sleep-after:" + sleepAfter.value);
+      });
+
+      const budget = document.getElementById("memory-budget");
+      budget.value = localStorage.getItem("memory-budget") ?? "0";
+      budget.addEventListener("change", () => {
+        localStorage.setItem("memory-budget", budget.value);
+        send("memory-budget:" + budget.value);
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") send("close");
+      });
+      document.getElementById("hide-input").focus();
+      invoke("blocked_count").then((n) => (document.getElementById("blocked").textContent = "Ads blocked: " + n)).catch(() => {});
+      invoke("memory_usage").then((b) => (document.getElementById("memory").textContent = Math.round(b / 1024 / 1024) + " MB")).catch(() => {});
+    </script>
+  </body>
+</html>

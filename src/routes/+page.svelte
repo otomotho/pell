@@ -72,14 +72,12 @@
   let restoring = false;
   let activeId: number | null = $state(null);
   let address = $state("");
-  let hideSelector = $state("");
   let blocked = $state(0);
   let host: HTMLDivElement;
 
   let sidebar = $state(localStorage.getItem("sidebar") !== "0");
 
   // The overflow panel: everything that is not a daily control.
-  let menuOpen = $state(false);
 
   // Background tabs are unloaded after this many seconds of inactivity.
   let sleepAfter = $state(Number(localStorage.getItem("sleep-after") ?? 600));
@@ -578,12 +576,9 @@
     if (activeId !== null) await invoke("reload_tab", { id: activeId });
   }
 
-  async function hide(event: Event) {
-    event.preventDefault();
-    const selector = hideSelector.trim();
+  async function hideSelectorNow(selector: string) {
     if (activeId === null || !selector) return;
     await invoke("hide_selector", { id: activeId, selector });
-    hideSelector = "";
   }
 
   async function sleep() {
@@ -613,7 +608,7 @@
   async function checkUpdates() {
     if (updateChecking) return;
     updateChecking = true;
-    updateMessage = "Checking for updates…";
+    updateMessage = "Checking for updatesÃ¢â‚¬Â¦";
     try {
       const update = await check();
       if (update) {
@@ -636,7 +631,7 @@
     const update = pendingUpdate;
     if (!update || updateChecking) return;
     updateChecking = true;
-    updateMessage = `Downloading ${update.version}…`;
+    updateMessage = `Downloading ${update.version}Ã¢â‚¬Â¦`;
     try {
       await update.downloadAndInstall();
       await relaunch();
@@ -779,7 +774,7 @@
     const input = extensionInput.trim();
     if (!input || extensionBusy) return;
     extensionBusy = true;
-    extensionMessage = "Downloading and unpacking…";
+    extensionMessage = "Downloading and unpackingÃ¢â‚¬Â¦";
     try {
       const id = await invoke<string>("install_extension", { input });
       extensionMessage = `Installed ${id}. Restart to load it.`;
@@ -829,7 +824,7 @@
       color: "#5b8def",
       match: /github|gitlab|stackoverflow|docs\.rs|crates\.io|npmjs|localhost|127\.0\.0\.1|developer\./,
     },
-    { name: "Vidéos", color: "#e05b5b", match: /youtube|netflix|twitch|vimeo|dailymotion/ },
+    { name: "VidÃƒÂ©os", color: "#e05b5b", match: /youtube|netflix|twitch|vimeo|dailymotion/ },
     { name: "Mail", color: "#c9a227", match: /gmail|outlook|proton|mail\./ },
     {
       name: "Shopping",
@@ -841,7 +836,7 @@
       color: "#9b5be0",
       match: /twitter|x\.com|reddit|linkedin|instagram|facebook|tiktok|discord/,
     },
-    { name: "Médias", color: "#2aa198", match: /spotify|soundcloud|deezer|jellyfin|plex/ },
+    { name: "MÃƒÂ©dias", color: "#2aa198", match: /spotify|soundcloud|deezer|jellyfin|plex/ },
     { name: "Lecture", color: "#8a8a93", match: /wikipedia|medium|substack|notion/ },
   ];
 
@@ -1199,6 +1194,74 @@
     }
   }
 
+  /// Actions sent by the menu panel, a webview drawn over the page.
+  async function runMenuAction(action: string) {
+    const [name, value] = action.split(":");
+    switch (name) {
+      case "new-tab":
+        await newTab();
+        break;
+      case "new-private":
+        await openTab("about:blank", false, true);
+        break;
+      case "extensions":
+        await toggleExtensions();
+        break;
+      case "history":
+        await toggleHistory();
+        break;
+      case "bookmarks":
+        await toggleBookmarks();
+        break;
+      case "downloads":
+        showDownloads = !showDownloads;
+        break;
+      case "new-group":
+        newGroupFromActive();
+        break;
+      case "group-by-site":
+        groupBySite();
+        break;
+      case "auto-groups":
+        toggleAutoGroups();
+        break;
+      case "sidebar":
+        sidebar = !sidebar;
+        localStorage.setItem("sidebar", sidebar ? "1" : "0");
+        break;
+      case "split":
+        await toggleSplit();
+        break;
+      case "add-pane":
+        await addPane();
+        break;
+      case "sleep":
+        await sleep();
+        break;
+      case "sleep-rest":
+        await sleepTheRest();
+        break;
+      case "keep-site":
+        keepActiveSite();
+        break;
+      case "hide":
+        await hideSelectorNow(value);
+        break;
+      case "sleep-after":
+        sleepAfter = Number(value);
+        break;
+      case "memory-budget":
+        budget = Number(value);
+        break;
+      case "check-updates":
+        await checkUpdates();
+        break;
+      case "install-update":
+        await installUpdate();
+        break;
+    }
+  }
+
   onMount(() => {
     measure();
     restoreSession().catch(console.error);
@@ -1277,6 +1340,10 @@
       }
       permission = request;
     });
+    // The menu panel is a webview over the page; it only sends action names.
+    const stopMenuActions = listen<string>("menu-action", (event) => {
+      runMenuAction(event.payload).catch(console.error);
+    });
 
     return () => {
       observer.disconnect();
@@ -1289,6 +1356,7 @@
       stopFindResults.then((unlisten) => unlisten());
       stopDownloads.then((unlisten) => unlisten());
       stopPermissions.then((unlisten) => unlisten());
+      stopMenuActions.then((unlisten) => unlisten());
     };
   });
 </script>
@@ -1324,8 +1392,8 @@
     {:else}
       <span class="favicon fallback">{(tab.title || "?").charAt(0).toUpperCase()}</span>
     {/if}
-    {#if tab.private}<span class="badge">🕶</span>{/if}
-    {#if tab.discarded}<span class="zzz">💤</span>{/if}
+    {#if tab.private}<span class="badge">Ã°Å¸â€¢Â¶</span>{/if}
+    {#if tab.discarded}<span class="zzz">Ã°Å¸â€™Â¤</span>{/if}
     <span class="title">{tab.title || "New tab"}</span>
     <span
       class="close"
@@ -1337,7 +1405,7 @@
       }}
       onkeydown={(e) => e.key === "Enter" && closeTab(tab.id)}
     >
-      ×
+      Ãƒâ€”
     </span>
   </button>
 {/snippet}
@@ -1349,7 +1417,7 @@
       type="button"
       onclick={() => toggleGroup(group.id)}
       title={group.collapsed ? "Expand group" : "Collapse group"}
-    >{group.collapsed ? "▸" : "▾"}</button>
+    >{group.collapsed ? "Ã¢â€“Â¸" : "Ã¢â€“Â¾"}</button>
     <span class="group-dot" style="background: {group.color}"></span>
     {#if editingGroupId === group.id}
       <input
@@ -1372,8 +1440,8 @@
       <button class="group-name" type="button" onclick={() => toggleGroup(group.id)}>{group.name}</button>
     {/if}
     <span class="group-count">{tabsInGroup(group.id).length}</span>
-    <button class="group-action" type="button" onclick={() => startRename(group)} title="Rename group">✎</button>
-    <button class="group-action" type="button" onclick={() => ungroup(group.id)} title="Ungroup">×</button>
+    <button class="group-action" type="button" onclick={() => startRename(group)} title="Rename group">Ã¢Å“Å½</button>
+    <button class="group-action" type="button" onclick={() => ungroup(group.id)} title="Ungroup">Ãƒâ€”</button>
   </div>
 {/snippet}
 
@@ -1394,7 +1462,7 @@
     </div>
   {/each}
   <button id="new-tab" class="new" onclick={() => newTab()} title="New tab">+</button>
-  <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">🕶</button>
+  <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">Ã°Å¸â€¢Â¶</button>
 {/snippet}
 
 <div class="shell">
@@ -1404,7 +1472,7 @@
         id="switcher-input"
         bind:this={switcherInput}
         bind:value={switcherQuery}
-        placeholder="Switch tab…"
+        placeholder="Switch tabÃ¢â‚¬Â¦"
         spellcheck="false"
         oninput={() => (switcherIndex = 0)}
         onkeydown={switcherKey}
@@ -1462,11 +1530,11 @@
           <ellipse cx="256" cy="268" rx="148" ry="128" fill="url(#brand-mist)" />
           <ellipse cx="288" cy="232" rx="96" ry="76" fill="#eef0ff" opacity="0.35" />
         </svg>
-        <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">←</button>
-        <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">→</button>
-        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">⟳</button>
+        <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">Ã¢â€ Â</button>
+        <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">Ã¢â€ â€™</button>
+        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">Ã¢Å¸Â³</button>
         <div class="address-wrap">
-          <span class="address-icon" aria-hidden="true">⌕</span>
+          <span class="address-icon" aria-hidden="true">Ã¢Å’â€¢</span>
           <input
             id="address"
             bind:this={addressInput}
@@ -1489,135 +1557,18 @@
             onclick={bookmarkCurrent}
             disabled={activeId === null}
             title="Bookmark this page"
-          >{currentBookmarked ? "★" : "☆"}</button>
+          >{currentBookmarked ? "Ã¢Ëœâ€¦" : "Ã¢Ëœâ€ "}</button>
         </div>
         <button
           id="menu-toggle"
           type="button"
-          class:on={menuOpen}
-          onclick={() => (menuOpen = !menuOpen)}
+          onclick={() =>
+            invoke("toggle_menu", {
+              url: new URL("menu.html", location.href).href,
+              rect: contentRect(),
+            }).catch(console.error)}
           title="More"
-        >⋯</button>
-      {#if menuOpen}
-        <div class="menu-line">
-        <div class="menu">
-          <button id="menu-new-tab" class="menu-item" type="button" onclick={() => { newTab(); menuOpen = false; }}>
-            <span class="label">New tab</span><span class="key">Ctrl+T</span>
-          </button>
-          <button id="menu-new-private" class="menu-item" type="button" onclick={() => { openTab("about:blank", false, true); menuOpen = false; }}>
-            <span class="label">New private tab</span><span class="key">Ctrl+Shift+N</span>
-          </button>
-
-          <hr />
-
-          <button id="extensions-toggle" class="menu-item" type="button" onclick={() => { toggleExtensions(); menuOpen = false; }}>
-            <span class="label">Extensions</span>
-          </button>
-          <button id="history-toggle" class="menu-item" type="button" onclick={() => { toggleHistory(); menuOpen = false; }}>
-            <span class="label">History</span><span class="key">Ctrl+Y</span>
-          </button>
-          <button id="bookmarks-toggle" class="menu-item" type="button" onclick={() => { toggleBookmarks(); menuOpen = false; }}>
-            <span class="label">Bookmarks</span><span class="key">Ctrl+Shift+B</span>
-          </button>
-          <button id="downloads-toggle" class="menu-item" type="button" onclick={() => { showDownloads = !showDownloads; menuOpen = false; }}>
-            <span class="label">Downloads{downloads.length > 0 ? ` (${downloads.length})` : ""}</span>
-          </button>
-
-          <hr />
-
-          <button id="new-group" class="menu-item" type="button" onclick={newGroupFromActive} disabled={activeId === null}>
-            <span class="label">New group</span>
-          </button>
-          <button id="group-by-site" class="menu-item" type="button" onclick={groupBySite} disabled={tabs.length < 2}>
-            <span class="label">Group by site</span>
-          </button>
-          <button id="auto-groups" class="menu-item" type="button" class:on={autoGroups} onclick={toggleAutoGroups}>
-            <span class="label">Auto group</span><span class="key">{autoGroups ? "on" : "off"}</span>
-          </button>
-
-          <hr />
-
-          <button id="sidebar" class="menu-item" type="button" class:on={sidebar} onclick={() => { sidebar = !sidebar; localStorage.setItem("sidebar", sidebar ? "1" : "0"); }}>
-            <span class="label">Sidebar</span><span class="key">{sidebar ? "on" : "off"}</span>
-          </button>
-          <button id="split" class="menu-item" type="button" onclick={toggleSplit} disabled={activeId === null || tabs.length < 2}>
-            <span class="label">Split</span>
-          </button>
-          <button id="add-pane" class="menu-item" type="button" onclick={addPane} disabled={paneIds.length < 2 || paneIds.length >= 4}>
-            <span class="label">Add pane</span>
-          </button>
-
-          <hr />
-
-          <button id="sleep" class="menu-item" type="button" onclick={sleep} disabled={activeId === null}>
-            <span class="label">Sleep this tab</span>
-          </button>
-          <button id="sleep-rest" class="menu-item" type="button" onclick={sleepTheRest} disabled={tabs.length < 2}>
-            <span class="label">Sleep every other tab</span>
-          </button>
-          <button
-            id="keep-site"
-            class="menu-item"
-            type="button"
-            class:on={keepSites.includes(siteOf(tabs.find((t) => t.id === activeId)?.url ?? ""))}
-            onclick={keepActiveSite}
-            disabled={activeId === null}>
-            <span class="label">Keep site awake</span><span class="key">{keepSites.includes(siteOf(tabs.find((t) => t.id === activeId)?.url ?? "")) ? "on" : "off"}</span>
-          </button>
-          <div class="menu-field">
-            <input
-              id="hide-input"
-              bind:value={hideSelector}
-              placeholder="Hide a selectorâ€¦"
-              spellcheck="false"
-              onkeydown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  hide(e);
-                }
-              }}
-            />
-            <button id="hide-button" type="button" onclick={hide} disabled={activeId === null}>Hide</button>
-          </div>
-
-          <hr />
-
-          <div class="menu-field">
-            <label>
-              Sleep after
-              <select id="sleep-after" bind:value={sleepAfter} onchange={() => localStorage.setItem("sleep-after", String(sleepAfter))}>
-                <option value={10}>10 s</option>
-                <option value={60}>1 min</option>
-                <option value={600}>10 min</option>
-                <option value={0}>never</option>
-              </select>
-            </label>
-            <label>
-              Budget
-              <input id="memory-budget" type="number" min="0" step="128" bind:value={budget} onchange={() => localStorage.setItem("memory-budget", String(budget))} />
-              MB
-            </label>
-          </div>
-          <div class="menu-info">
-            <span id="blocked">Ads blocked: {blocked}</span>
-            <span id="memory" title="Memory used by Pell">{Math.round(memory / 1024 / 1024)} MB</span>
-            {#if paneIds.length > 1}<span id="panes">{paneIds.length} panes</span>{/if}
-            {#if updateMessage}<span id="update-status">{updateMessage}</span>{/if}
-          </div>
-
-          <hr />
-
-          <button id="check-updates" class="menu-item" type="button" onclick={checkUpdates} disabled={updateChecking}>
-            <span class="label">Check for updates</span>
-          </button>
-          {#if pendingUpdate}
-            <button id="install-update" class="menu-item" type="button" onclick={installUpdate} disabled={updateChecking}>
-              <span class="label">Install &amp; restart {pendingUpdate.version}</span>
-            </button>
-          {/if}
-        </div>
-        </div>
-      {/if}
+        >Ã¢â€¹Â¯</button>
       </div>
 
       {#if suggestionsOpen && suggestions.length > 0}
@@ -1673,9 +1624,9 @@
           <span id="find-count" class="count">
             {#if findQuery && findCount === 0}0{:else if findCount > 0}{findActive > 0 ? `${findActive}/${findCount}` : findCount}{/if}
           </span>
-          <button type="button" onclick={() => stepFind(false)} title="Previous match" disabled={!findQuery}>↑</button>
-          <button type="button" onclick={() => stepFind(true)} title="Next match" disabled={!findQuery}>↓</button>
-          <button type="button" onclick={closeFind} title="Close find">×</button>
+          <button type="button" onclick={() => stepFind(false)} title="Previous match" disabled={!findQuery}>Ã¢â€ â€˜</button>
+          <button type="button" onclick={() => stepFind(true)} title="Next match" disabled={!findQuery}>Ã¢â€ â€œ</button>
+          <button type="button" onclick={closeFind} title="Close find">Ãƒâ€”</button>
         </div>
       {/if}
 
@@ -1689,7 +1640,7 @@
                 historyQuery = (event.currentTarget as HTMLInputElement).value;
                 loadHistory(historyQuery);
               }}
-              placeholder="Search history…"
+              placeholder="Search historyÃ¢â‚¬Â¦"
               spellcheck="false"
               autocomplete="off"
             />
@@ -1727,7 +1678,7 @@
                   <span class="entry-title">{entry.title || entry.url}</span>
                   <span class="entry-url">{entry.url}</span>
                 </button>
-                <button type="button" class="remove" onclick={() => removeBookmark(entry)} title="Remove bookmark">×</button>
+                <button type="button" class="remove" onclick={() => removeBookmark(entry)} title="Remove bookmark">Ãƒâ€”</button>
               </li>
             {:else}
               <li class="muted">No bookmarks yet.</li>
@@ -1745,7 +1696,7 @@
               spellcheck="false"
             />
             <button type="submit" disabled={extensionBusy || !extensionInput.trim()}>
-              {extensionBusy ? "Installing…" : "Install"}
+              {extensionBusy ? "InstallingÃ¢â‚¬Â¦" : "Install"}
             </button>
             <button type="button" onclick={restartApp} title="Restart to load installed extensions">
               Restart
@@ -2160,10 +2111,6 @@
     box-shadow: 0 0 0 3px #5b8def26;
   }
 
-  #hide-input {
-    flex: 0 0 130px;
-  }
-
   .bar button {
     height: 32px;
     min-width: 32px;
@@ -2198,21 +2145,6 @@
     padding: 0 8px 8px;
   }
 
-  .menu {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    width: min(340px, 100%);
-    max-height: 50vh;
-    overflow-y: auto;
-    padding: 6px;
-    background: #1b1b1f;
-    border: 1px solid #2f2f36;
-    border-radius: 12px;
-    box-shadow: 0 16px 40px #0008;
-    animation: menu-in 0.14s ease-out;
-  }
-
   @keyframes menu-in {
     from {
       opacity: 0;
@@ -2223,118 +2155,6 @@
       transform: none;
     }
   }
-
-  .menu-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    height: 32px;
-    padding: 0 10px;
-    border: none;
-    border-radius: 7px;
-    background: transparent;
-    color: #e6e6e6;
-    font: inherit;
-    font-size: 13px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .menu-item:hover:not(:disabled) {
-    background: #26262c;
-  }
-
-  .menu-item:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-
-  .menu-item .label {
-    flex: 1;
-  }
-
-  .menu-item .key {
-    color: #77777f;
-    font-size: 11px;
-  }
-
-  .menu-item.on .label {
-    color: #9da1f2;
-  }
-
-  .menu hr {
-    width: 100%;
-    margin: 4px 0;
-    border: none;
-    border-top: 1px solid #222228;
-  }
-
-  .menu-field {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-  }
-
-  .menu-field label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    color: #9a9aa3;
-  }
-
-  .menu input,
-  .menu select {
-    height: 26px;
-    padding: 0 8px;
-    border: 1px solid #2f2f36;
-    border-radius: 6px;
-    background: #101014;
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-    outline: none;
-  }
-
-  .menu input:focus,
-  .menu select:focus {
-    border-color: #6b7fd4;
-  }
-
-  #hide-input {
-    flex: 1;
-    min-width: 140px;
-    border-radius: 999px;
-  }
-
-  #memory-budget {
-    width: 64px;
-  }
-
-  .menu-field button {
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid #2f2f36;
-    border-radius: 6px;
-    background: #26262c;
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .menu-info {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 2px 10px;
-    color: #77777f;
-    font-size: 11px;
-  }
-
   .permission {
     display: flex;
     flex-wrap: wrap;

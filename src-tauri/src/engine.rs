@@ -205,6 +205,8 @@ pub struct TauriEngine {
     next_permission: Arc<AtomicU32>,
     /// The extension popup, drawn over the page.
     popup: Option<Webview>,
+    /// The settings menu, drawn over the page.
+    menu: Option<Webview>,
 }
 
 impl TauriEngine {
@@ -228,6 +230,7 @@ impl TauriEngine {
             #[cfg(windows)]
             next_permission: Arc::new(AtomicU32::new(1)),
             popup: None,
+            menu: None,
         }
     }
 
@@ -311,6 +314,40 @@ impl TauriEngine {
         }
         self.popup = Some(webview);
         Ok(true)
+    }
+
+    /// Shows or hides the settings menu, drawn over the page (no layout
+    /// change). Returns whether it is now open.
+    pub fn toggle_menu(&mut self, app: &AppHandle, url: &str, rect: Rect) -> Result<bool, String> {
+        if let Some(menu) = self.menu.take() {
+            let _ = menu.close();
+            return Ok(false);
+        }
+        let parsed = tauri::Url::parse(url).map_err(|e| e.to_string())?;
+        let window = app.get_window("main").ok_or("no main window")?;
+        let width = 360.0_f64.min(rect.width - 16.0);
+        let height = 620.0_f64.min(rect.height - 16.0);
+        let position = LogicalPosition::new(rect.x + rect.width - width - 8.0, rect.y + 8.0);
+        let webview = window
+            .add_child(
+                WebviewBuilder::new("menu", WebviewUrl::External(parsed))
+                    // The environment was created with extensions on:
+                    // a webview without the same options fails to create.
+                    .browser_extensions_enabled(true)
+                    .extensions_path(&self.extensions),
+                position,
+                LogicalSize::new(width, height),
+            )
+            .map_err(|e| e.to_string())?;
+        self.menu = Some(webview);
+        Ok(true)
+    }
+
+    /// Closes the settings menu if it is open.
+    pub fn close_menu(&mut self) {
+        if let Some(menu) = self.menu.take() {
+            let _ = menu.close();
+        }
     }
 
     /// Answers a pending permission request (the bubble's buttons).
