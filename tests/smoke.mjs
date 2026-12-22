@@ -49,6 +49,22 @@ try {
     "the chrome UI",
   );
 
+  // A fixed sleep policy: the idle test at the end turns it on itself.
+  async function openMenu() {
+    if ((await chrome.locator(".menu").count()) > 0) return;
+    await chrome.click("#menu-toggle");
+    await chrome
+      .locator(".menu")
+      .waitFor({ timeout: 5000 })
+      .catch(async () => {
+        await chrome.click("#menu-toggle");
+        await chrome.locator(".menu").waitFor({ timeout: 5000 });
+      });
+  }
+  await openMenu();
+  await chrome.selectOption("#sleep-after", "0");
+  await chrome.click("#menu-toggle");
+
   // One tab opens at launch; a second one comes from the + button.
   await until(
     () => pages().find((p) => p.url().endsWith("/start.html")),
@@ -117,11 +133,6 @@ try {
   );
   if (marker !== "1") throw new Error(`unexpected content script marker: ${marker}`);
   console.log("PASS: extension content script runs in the page");
-
-  // Secondary controls live in the overflow panel.
-  async function openMenu() {
-    if ((await chrome.locator(".menu").count()) === 0) await chrome.click("#menu-toggle");
-  }
 
   // Hide a selector from the chrome and check the page really lost it.
   await openMenu();

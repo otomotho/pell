@@ -1499,6 +1499,7 @@
           title="More"
         >⋯</button>
       {#if menuOpen}
+        <div class="menu-line">
         <div class="menu">
           <button id="menu-new-tab" class="menu-item" type="button" onclick={() => { newTab(); menuOpen = false; }}>
             <span class="label">New tab</span><span class="key">Ctrl+T</span>
@@ -1614,6 +1615,7 @@
               <span class="label">Install &amp; restart {pendingUpdate.version}</span>
             </button>
           {/if}
+        </div>
         </div>
       {/if}
       </div>
@@ -2189,16 +2191,25 @@
     color: #9da1f2;
   }
 
-  .menu {
+  .menu-line {
     flex: 1 0 100%;
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 8px 8px;
+  }
+
+  .menu {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    max-height: 60vh;
+    width: min(340px, 100%);
+    max-height: 50vh;
     overflow-y: auto;
-    padding: 8px;
-    background: #141417;
-    border-bottom: 1px solid #222228;
+    padding: 6px;
+    background: #1b1b1f;
+    border: 1px solid #2f2f36;
+    border-radius: 12px;
+    box-shadow: 0 16px 40px #0008;
     animation: menu-in 0.14s ease-out;
   }
 
