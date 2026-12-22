@@ -1574,7 +1574,12 @@
         </svg>
         <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">&lt;</button>
         <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">&gt;</button>
-        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">R</button>
+        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload" aria-label="Reload">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.6-3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <path d="M12.9 2.4v3.1h-3.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
         <div class="address-wrap">
           <input
             id="address"
@@ -2230,6 +2235,21 @@
   .bar button.on {
     background: #26262c;
     color: #9da1f2;
+  }
+
+  /* The reload is a classic round button. */
+  #reload {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    min-width: 32px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  #reload svg {
+    display: block;
   }
 
   .menu-line {
