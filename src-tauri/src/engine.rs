@@ -318,16 +318,21 @@ impl TauriEngine {
 
     /// Shows or hides the settings menu, drawn over the page (no layout
     /// change). Returns whether it is now open.
-    pub fn toggle_menu(&mut self, app: &AppHandle, url: &str, rect: Rect) -> Result<bool, String> {
+    pub fn toggle_menu(
+        &mut self,
+        app: &AppHandle,
+        url: &str,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    ) -> Result<bool, String> {
         if let Some(menu) = self.menu.take() {
             let _ = menu.close();
             return Ok(false);
         }
         let parsed = tauri::Url::parse(url).map_err(|e| e.to_string())?;
         let window = app.get_window("main").ok_or("no main window")?;
-        let width = 360.0_f64.min(rect.width - 16.0);
-        let height = 620.0_f64.min(rect.height - 16.0);
-        let position = LogicalPosition::new(rect.x + rect.width - width - 8.0, rect.y + 8.0);
         let webview = window
             .add_child(
                 WebviewBuilder::new("menu", WebviewUrl::External(parsed))
@@ -335,7 +340,7 @@ impl TauriEngine {
                     // a webview without the same options fails to create.
                     .browser_extensions_enabled(true)
                     .extensions_path(&self.extensions),
-                position,
+                LogicalPosition::new(x, y),
                 LogicalSize::new(width, height),
             )
             .map_err(|e| e.to_string())?;

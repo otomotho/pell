@@ -103,7 +103,6 @@
   // Where a dragged tab would land.
   let dropZone: "left" | "right" | "top" | "bottom" | "center" | null = $state(null);
   // The tab context menu.
-  let tabMenu: { x: number; y: number; tabId: number } | null = $state(null);
 
   let showExtensions = $state(false);
   let extensionEntries: ExtensionEntry[] = $state([]);
@@ -522,15 +521,29 @@
 
   function tabMenuAt(event: MouseEvent, id: number) {
     event.preventDefault();
-    tabMenu = { x: event.clientX, y: event.clientY, tabId: id };
+    const rect = contentRect();
+    // A small floating menu at the pointer, clamped inside the page area.
+    const width = 220;
+    const height = 320;
+    invoke("toggle_menu", {
+      url: new URL(`menu.html?tab=${id}`, location.href).href,
+      x: Math.min(event.clientX, rect.x + rect.width - width - 8),
+      y: Math.min(event.clientY, rect.y + rect.height - height - 8),
+      width,
+      height,
+    }).catch(console.error);
   }
 
-  /// Runs a context-menu action on the tab the menu was opened for.
-  function runMenu(action: (id: number) => void | Promise<void>) {
-    if (!tabMenu) return;
-    const id = tabMenu.tabId;
-    tabMenu = null;
-    Promise.resolve(action(id)).catch(console.error);
+  /// Opens the settings panel under the overflow button.
+  function toggleMenuPanel() {
+    const rect = contentRect();
+    invoke("toggle_menu", {
+      url: new URL("menu.html", location.href).href,
+      x: rect.x + rect.width - 368,
+      y: rect.y + 8,
+      width: 360,
+      height: Math.min(620, rect.height - 16),
+    }).catch(console.error);
   }
 
   /// Opens the same address in a new tab, ready to be edited.
@@ -1279,6 +1292,28 @@
       case "install-update":
         await installUpdate();
         break;
+      // Actions from the tab's context menu carry the tab id.
+      case "ctx-left":
+        await placeTab(Number(value), "left");
+        break;
+      case "ctx-right":
+        await placeTab(Number(value), "right");
+        break;
+      case "ctx-above":
+        await placeTab(Number(value), "top");
+        break;
+      case "ctx-below":
+        await placeTab(Number(value), "bottom");
+        break;
+      case "ctx-duplicate":
+        await duplicateTab(Number(value));
+        break;
+      case "ctx-close":
+        await closeTab(Number(value));
+        break;
+      case "ctx-close-others":
+        await closeOthers(Number(value));
+        break;
     }
   }
 
@@ -1534,22 +1569,6 @@
     </div>
   {/if}
 
-  {#if tabMenu}
-    <div class="context-bar" role="menu">
-      <span class="context-tab">
-        {tabs.find((t) => t.id === tabMenu?.tabId)?.title ?? "Tab"}
-      </span>
-      <button type="button" onclick={() => runMenu((id) => placeTab(id, "left"))}>Split left</button>
-      <button type="button" onclick={() => runMenu((id) => placeTab(id, "right"))}>Split right</button>
-      <button type="button" onclick={() => runMenu((id) => placeTab(id, "top"))}>Split above</button>
-      <button type="button" onclick={() => runMenu((id) => placeTab(id, "bottom"))}>Split below</button>
-      <button type="button" onclick={() => runMenu((id) => duplicateTab(id))}>Duplicate</button>
-      <button type="button" onclick={() => runMenu((id) => closeTab(id))}>Close</button>
-      <button type="button" onclick={() => runMenu((id) => closeOthers(id))}>Close others</button>
-      <button type="button" class="context-done" onclick={() => (tabMenu = null)}>Done</button>
-    </div>
-  {/if}
-
   {#if !sidebar}
     <nav class="tabs">{@render tabList(true)}</nav>
   {/if}
@@ -1608,11 +1627,7 @@
         <button
           id="menu-toggle"
           type="button"
-          onclick={() =>
-            invoke("toggle_menu", {
-              url: new URL("menu.html", location.href).href,
-              rect: contentRect(),
-            }).catch(console.error)}
+          onclick={() => toggleMenuPanel()}
           title="More"
         >...</button>
       </div>
@@ -2701,55 +2716,6 @@
     inset: 30%;
   }
 
-  .context-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-    background: #141417;
-    border-bottom: 1px solid #222228;
-    animation: menu-in 0.14s ease-out;
-  }
-
-  .context-tab {
-    margin-right: 6px;
-    color: #eef0ff;
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .context-bar button {
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: #26262c;
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .context-bar button:hover {
-    background: #31313a;
-    color: #fff;
-  }
-
-  .context-done {
-    margin-left: auto;
-  }
-
-  .switcher {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-height: 50vh;
-    padding: 10px;
-    background: #141417;
-    border-bottom: 1px solid #222228;
-    animation: menu-in 0.14s ease-out;
-  }
 
   .switcher input {
     padding: 8px 10px;

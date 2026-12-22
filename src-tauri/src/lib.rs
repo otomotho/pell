@@ -261,12 +261,15 @@ async fn toggle_menu(
     app: AppHandle,
     tabs: State<'_, Tabs>,
     url: String,
-    rect: Rect,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 ) -> Result<bool, String> {
     tabs.0
         .lock()
         .map_err(|_| "tabs lock poisoned".to_string())?
-        .toggle_menu(&app, &url, rect)
+        .toggle_menu(&app, &url, x, y, width, height)
 }
 
 #[tauri::command]

@@ -49,20 +49,28 @@ try {
     "the chrome UI",
   );
 
-  // The settings menu is a webview over the page: openMenu returns its page.
+  // The settings menu is a webview over the page: openMenu returns its page,
+  // on the actions view; openSettings opens it on the settings view.
   async function openMenu() {
     let panel = pages().find((p) => p.url().endsWith("/menu.html"));
-    if (panel) return panel;
-    await chrome.click("#menu-toggle");
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      panel = pages().find((p) => p.url().endsWith("/menu.html"));
-      if (panel) return panel;
-      await new Promise((r) => setTimeout(r, 200));
+    if (!panel) {
+      await chrome.click("#menu-toggle");
+      const deadline = Date.now() + 10_000;
+      while (!panel && Date.now() < deadline) {
+        panel = pages().find((p) => p.url().endsWith("/menu.html"));
+        if (!panel) await new Promise((r) => setTimeout(r, 200));
+      }
     }
-    throw new Error("the menu panel did not open");
+    if (!panel) throw new Error("the menu panel did not open");
+    if (await panel.locator("#settings-view").isVisible()) await panel.click("#back-to-menu");
+    return panel;
   }
-  await (await openMenu()).selectOption("#sleep-after", "0");
+  async function openSettings() {
+    const panel = await openMenu();
+    if (await panel.locator("#settings-view").isHidden()) await panel.click("#open-settings");
+    return panel;
+  }
+  await (await openSettings()).selectOption("#sleep-after", "0");
 
   // One tab opens at launch; a second one comes from the + button.
   await until(
@@ -81,10 +89,12 @@ try {
   console.log("PASS: two tabs open");
 
   // Navigate the active (second) tab through the address bar.
-  await chrome.fill("#address", FIXTURE);
+  // Unique URLs: with several fixture pages open, a URL is the only reliable id.
+  const first = `${FIXTURE}?first=${Date.now()}`;
+  await chrome.fill("#address", first);
   await chrome.press("#address", "Enter");
-  const page = await until(
-    () => pages().find((p) => p.url() === FIXTURE),
+  let page = await until(
+    () => pages().find((p) => p.url() === first),
     "the fixture page",
     15000,
   );
@@ -97,27 +107,31 @@ try {
   console.log("PASS: tab navigated to the fixture page");
 
   // Back and forward go through the engine's history.
-  const second = `${FIXTURE}?second`;
+  const second = `${first}&second=1`;
   await chrome.fill("#address", second);
   await chrome.press("#address", "Enter");
-  await until(() => page.url() === second, "the second fixture page", 10000);
+  await until(() => pages().some((p) => p.url() === second), "the second fixture page", 10000);
   // Give WebView2 a moment to commit the history entry.
   await new Promise((r) => setTimeout(r, 800));
   await chrome.click("#back");
-  await until(() => page.url() === FIXTURE, "back to the first page", 10000);
+  await until(() => pages().some((p) => p.url() === first), "back to the first page", 10000);
   await chrome.click("#forward");
-  await until(() => page.url() === second, "forward to the second page", 10000);
+  await until(() => pages().some((p) => p.url() === second), "forward to the second page", 10000);
   await chrome.click("#back");
-  await until(() => page.url() === FIXTURE, "back to the fixture again", 10000);
+  page = await until(
+    () => pages().find((p) => p.url() === first),
+    "back to the fixture again",
+    10000,
+  );
   await page.waitForLoadState("domcontentloaded");
   console.log("PASS: back and forward work");
 
   // The fixture loads an image from a blocklisted host: it must never leave.
   await until(
     async () =>
-      (await openMenu())
+      (await openSettings())
         .locator("#blocked")
-        .evaluate((el) => /Ads blocked: [1-9]/.test(el.textContent ?? "")),
+        .evaluate((el) => /[1-9]\d* ads blocked/i.test(el.textContent ?? "")),
     "the ad blocker to count a blocked request",
     10000,
   );
@@ -287,13 +301,13 @@ try {
     "the session file",
     5000,
   );
-  if (!saved.tabs.includes(FIXTURE)) {
+  if (!saved.tabs.some((url) => url.startsWith(FIXTURE))) {
     throw new Error(`session does not list ${FIXTURE}: ${JSON.stringify(saved)}`);
   }
   console.log("PASS: the session is saved");
 
   // Idle background tabs unload, and a click brings them back.
-  const sleepPanel = await openMenu();
+  const sleepPanel = await openSettings();
   if (await sleepPanel.locator("#keep-site").evaluate((el) => el.classList.contains("on"))) {
     await sleepPanel.click("#keep-site");
   }
@@ -305,7 +319,7 @@ try {
     60000,
   );
   // Stop the policy so no other tab sleeps while we watch this one wake.
-  await (await openMenu()).selectOption("#sleep-after", "0");
+  await (await openSettings()).selectOption("#sleep-after", "0");
   const sleepingBefore = await chrome.locator(".tab.sleeping").count();
   await chrome.locator(".tab.sleeping .title").first().click();
   await until(
@@ -313,7 +327,7 @@ try {
     "the sleeping tab to wake",
     30000,
   );
-  await (await openMenu()).selectOption("#sleep-after", previousSleep);
+  await (await openSettings()).selectOption("#sleep-after", previousSleep);
   console.log("PASS: idle tabs sleep and wake on click");
 
   // Middle click closes a tab.

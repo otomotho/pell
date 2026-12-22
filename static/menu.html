@@ -25,6 +25,9 @@
         gap: 1px;
         padding: 6px;
       }
+      .menu[hidden] {
+        display: none;
+      }
       button {
         display: flex;
         align-items: center;
@@ -54,6 +57,9 @@
         color: #77777f;
         font-size: 11px;
       }
+      .on .label {
+        color: #9da1f2;
+      }
       hr {
         width: 100%;
         margin: 4px 0;
@@ -62,6 +68,7 @@
       }
       .field {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 6px;
         padding: 4px 10px;
@@ -72,6 +79,11 @@
         gap: 4px;
         font-size: 12px;
         color: #9a9aa3;
+      }
+      .info {
+        justify-content: space-between;
+        color: #77777f;
+        font-size: 11px;
       }
       input,
       select {
@@ -92,16 +104,55 @@
       #memory-budget {
         width: 64px;
       }
+      h3 {
+        margin: 6px 10px 2px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #6f6f78;
+      }
+      .shortcuts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        padding: 0 10px 6px;
+        font-size: 11px;
+        color: #77777f;
+      }
+      kbd {
+        display: inline-block;
+        margin-right: 2px;
+        padding: 0 4px;
+        border: 1px solid #2f2f36;
+        border-radius: 4px;
+        background: #101014;
+        color: #9a9aa3;
+        font-family: inherit;
+        font-size: 10px;
+        line-height: 16px;
+      }
+      .back {
+        color: #9a9aa3;
+      }
     </style>
   </head>
   <body>
-    <div class="menu">
-      <button id="menu-new-tab" data-action="new-tab"><span class="label">New tab</span><span class="key">Ctrl+T</span></button>
-      <button id="menu-new-private" data-action="new-private"><span class="label">New private tab</span><span class="key">Ctrl+Shift+N</span></button>
+    <div class="menu" id="menu-view">
+      <button id="menu-new-tab" data-action="new-tab">
+        <span class="label">New tab</span><span class="key">Ctrl+T</span>
+      </button>
+      <button id="menu-new-private" data-action="new-private">
+        <span class="label">New private tab</span><span class="key">Ctrl+Shift+N</span>
+      </button>
       <hr />
       <button id="extensions-toggle" data-action="extensions"><span class="label">Extensions</span></button>
-      <button id="history-toggle" data-action="history"><span class="label">History</span><span class="key">Ctrl+Y</span></button>
-      <button id="bookmarks-toggle" data-action="bookmarks"><span class="label">Bookmarks</span><span class="key">Ctrl+Shift+B</span></button>
+      <button id="history-toggle" data-action="history">
+        <span class="label">History</span><span class="key">Ctrl+Y</span>
+      </button>
+      <button id="bookmarks-toggle" data-action="bookmarks">
+        <span class="label">Bookmarks</span><span class="key">Ctrl+Shift+B</span>
+      </button>
       <button id="downloads-toggle" data-action="downloads"><span class="label">Downloads</span></button>
       <hr />
       <button id="new-group" data-action="new-group"><span class="label">New group</span></button>
@@ -120,6 +171,12 @@
         <button id="hide-button" data-action="hide">Hide</button>
       </div>
       <hr />
+      <button id="open-settings"><span class="label">Settings</span></button>
+    </div>
+
+    <div class="menu" id="settings-view" hidden>
+      <button id="back-to-menu" class="back"><span class="label">&lt; Back</span></button>
+      <h3>Memory</h3>
       <div class="field">
         <label>
           Sleep after
@@ -136,17 +193,46 @@
           MB
         </label>
       </div>
-      <div class="field info"><span id="blocked"></span><span id="memory"></span></div>
-      <hr />
+      <div class="field info">
+        <span id="blocked"></span>
+        <span id="memory"></span>
+      </div>
+      <h3>Updates</h3>
       <button id="check-updates" data-action="check-updates"><span class="label">Check for updates</span></button>
-      <button data-action="install-update" id="install-update" hidden><span class="label">Install &amp; restart</span></button>
+      <button id="install-update" data-action="install-update" hidden>
+        <span class="label">Install &amp; restart</span>
+      </button>
+      <h3>Shortcuts</h3>
+      <div class="shortcuts">
+        <span><kbd>Ctrl</kbd><kbd>T</kbd> new tab</span>
+        <span><kbd>Ctrl</kbd><kbd>W</kbd> close</span>
+        <span><kbd>Ctrl</kbd><kbd>L</kbd> address</span>
+        <span><kbd>Ctrl</kbd><kbd>F</kbd> find</span>
+        <span><kbd>Ctrl</kbd><kbd>K</kbd> switch tab</span>
+        <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd> reopen</span>
+        <span><kbd>Ctrl</kbd><kbd>Y</kbd> history</span>
+        <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>N</kbd> private</span>
+      </div>
+    </div>
+
+    <div class="menu" id="tab-view" hidden>
+      <div class="field info"><span id="tab-name">Tab</span></div>
+      <button data-ctx="ctx-left"><span class="label">Split left</span></button>
+      <button data-ctx="ctx-right"><span class="label">Split right</span></button>
+      <button data-ctx="ctx-above"><span class="label">Split above</span></button>
+      <button data-ctx="ctx-below"><span class="label">Split below</span></button>
+      <hr />
+      <button data-ctx="ctx-duplicate"><span class="label">Duplicate</span></button>
+      <button data-ctx="ctx-close"><span class="label">Close</span></button>
+      <button data-ctx="ctx-close-others"><span class="label">Close others</span></button>
     </div>
 
     <script>
-      const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
-      const send = (action) => invoke("menu_action", { action }).catch((error) => {
-        document.title = "error: " + error;
-      });
+      const invoke = (cmd, args) =>
+        window.__TAURI_INTERNALS__.invoke(cmd, args).catch((error) => {
+          document.title = "error: " + error;
+        });
+      const send = (action) => invoke("menu_action", { action });
 
       document.querySelectorAll("[data-action]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -158,6 +244,18 @@
           }
           send(action);
         });
+      });
+
+      // Two views in one panel: the actions, and the settings.
+      const menuView = document.getElementById("menu-view");
+      const settingsView = document.getElementById("settings-view");
+      document.getElementById("open-settings").addEventListener("click", () => {
+        menuView.hidden = true;
+        settingsView.hidden = false;
+      });
+      document.getElementById("back-to-menu").addEventListener("click", () => {
+        settingsView.hidden = true;
+        menuView.hidden = false;
       });
 
       const sleepAfter = document.getElementById("sleep-after");
@@ -177,9 +275,21 @@
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") send("close");
       });
-      document.getElementById("hide-input").focus();
-      invoke("blocked_count").then((n) => (document.getElementById("blocked").textContent = "Ads blocked: " + n)).catch(() => {});
+
+      invoke("blocked_count").then((n) => (document.getElementById("blocked").textContent = n + " ads blocked")).catch(() => {});
       invoke("memory_usage").then((b) => (document.getElementById("memory").textContent = Math.round(b / 1024 / 1024) + " MB")).catch(() => {});
+
+      // Opened with ?tab=<id> by a right click: show that tab's menu instead.
+      const tabId = new URLSearchParams(location.search).get("tab");
+      if (tabId) {
+        menuView.hidden = true;
+        settingsView.hidden = true;
+        const tabView = document.getElementById("tab-view");
+        tabView.hidden = false;
+        tabView.querySelectorAll("[data-ctx]").forEach((button) => {
+          button.addEventListener("click", () => send(button.dataset.ctx + ":" + tabId));
+        });
+      }
     </script>
   </body>
 </html>
