@@ -608,7 +608,7 @@
   async function checkUpdates() {
     if (updateChecking) return;
     updateChecking = true;
-    updateMessage = "Checking for updatesÃ¢â‚¬Â¦";
+    updateMessage = "Checking for updates...";
     try {
       const update = await check();
       if (update) {
@@ -631,7 +631,7 @@
     const update = pendingUpdate;
     if (!update || updateChecking) return;
     updateChecking = true;
-    updateMessage = `Downloading ${update.version}Ã¢â‚¬Â¦`;
+    updateMessage = `Downloading ${update.version}...`;
     try {
       await update.downloadAndInstall();
       await relaunch();
@@ -774,7 +774,7 @@
     const input = extensionInput.trim();
     if (!input || extensionBusy) return;
     extensionBusy = true;
-    extensionMessage = "Downloading and unpackingÃ¢â‚¬Â¦";
+    extensionMessage = "Downloading and unpacking...";
     try {
       const id = await invoke<string>("install_extension", { input });
       extensionMessage = `Installed ${id}. Restart to load it.`;
@@ -824,7 +824,7 @@
       color: "#5b8def",
       match: /github|gitlab|stackoverflow|docs\.rs|crates\.io|npmjs|localhost|127\.0\.0\.1|developer\./,
     },
-    { name: "VidÃƒÂ©os", color: "#e05b5b", match: /youtube|netflix|twitch|vimeo|dailymotion/ },
+    { name: "Videos", color: "#e05b5b", match: /youtube|netflix|twitch|vimeo|dailymotion/ },
     { name: "Mail", color: "#c9a227", match: /gmail|outlook|proton|mail\./ },
     {
       name: "Shopping",
@@ -836,7 +836,7 @@
       color: "#9b5be0",
       match: /twitter|x\.com|reddit|linkedin|instagram|facebook|tiktok|discord/,
     },
-    { name: "MÃƒÂ©dias", color: "#2aa198", match: /spotify|soundcloud|deezer|jellyfin|plex/ },
+    { name: "Medias", color: "#2aa198", match: /spotify|soundcloud|deezer|jellyfin|plex/ },
     { name: "Lecture", color: "#8a8a93", match: /wikipedia|medium|substack|notion/ },
   ];
 
@@ -1392,8 +1392,8 @@
     {:else}
       <span class="favicon fallback">{(tab.title || "?").charAt(0).toUpperCase()}</span>
     {/if}
-    {#if tab.private}<span class="badge">Ã°Å¸â€¢Â¶</span>{/if}
-    {#if tab.discarded}<span class="zzz">Ã°Å¸â€™Â¤</span>{/if}
+    {#if tab.private}<span class="badge">P</span>{/if}
+    {#if tab.discarded}<span class="zzz">z</span>{/if}
     <span class="title">{tab.title || "New tab"}</span>
     <span
       class="close"
@@ -1404,8 +1404,7 @@
         closeTab(tab.id);
       }}
       onkeydown={(e) => e.key === "Enter" && closeTab(tab.id)}
-    >
-      Ãƒâ€”
+    >x
     </span>
   </button>
 {/snippet}
@@ -1416,8 +1415,8 @@
       class="group-toggle"
       type="button"
       onclick={() => toggleGroup(group.id)}
-      title={group.collapsed ? "Expand group" : "Collapse group"}
-    >{group.collapsed ? "Ã¢â€“Â¸" : "Ã¢â€“Â¾"}</button>
+      title={group.collapsed ? "v" : ">"}
+    >{group.collapsed ? "v" : ">"}</button>
     <span class="group-dot" style="background: {group.color}"></span>
     {#if editingGroupId === group.id}
       <input
@@ -1440,8 +1439,8 @@
       <button class="group-name" type="button" onclick={() => toggleGroup(group.id)}>{group.name}</button>
     {/if}
     <span class="group-count">{tabsInGroup(group.id).length}</span>
-    <button class="group-action" type="button" onclick={() => startRename(group)} title="Rename group">Ã¢Å“Å½</button>
-    <button class="group-action" type="button" onclick={() => ungroup(group.id)} title="Ungroup">Ãƒâ€”</button>
+    <button class="group-action" type="button" onclick={() => startRename(group)} title="Rename group">edit</button>
+    <button class="group-action" type="button" onclick={() => ungroup(group.id)} title="Ungroup">x</button>
   </div>
 {/snippet}
 
@@ -1462,7 +1461,7 @@
     </div>
   {/each}
   <button id="new-tab" class="new" onclick={() => newTab()} title="New tab">+</button>
-  <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">Ã°Å¸â€¢Â¶</button>
+  <button id="new-private" class="new" onclick={() => openTab("about:blank", false, true)} title="New private tab">P</button>
 {/snippet}
 
 <div class="shell">
@@ -1472,7 +1471,7 @@
         id="switcher-input"
         bind:this={switcherInput}
         bind:value={switcherQuery}
-        placeholder="Switch tabÃ¢â‚¬Â¦"
+        placeholder="Switch tab..."
         spellcheck="false"
         oninput={() => (switcherIndex = 0)}
         onkeydown={switcherKey}
@@ -1530,11 +1529,10 @@
           <ellipse cx="256" cy="268" rx="148" ry="128" fill="url(#brand-mist)" />
           <ellipse cx="288" cy="232" rx="96" ry="76" fill="#eef0ff" opacity="0.35" />
         </svg>
-        <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">Ã¢â€ Â</button>
-        <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">Ã¢â€ â€™</button>
-        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">Ã¢Å¸Â³</button>
+        <button id="back" type="button" onclick={back} disabled={activeId === null} title="Back">&lt;</button>
+        <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">&gt;</button>
+        <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">R</button>
         <div class="address-wrap">
-          <span class="address-icon" aria-hidden="true">Ã¢Å’â€¢</span>
           <input
             id="address"
             bind:this={addressInput}
@@ -1557,7 +1555,7 @@
             onclick={bookmarkCurrent}
             disabled={activeId === null}
             title="Bookmark this page"
-          >{currentBookmarked ? "Ã¢Ëœâ€¦" : "Ã¢Ëœâ€ "}</button>
+          >{currentBookmarked ? "[*]" : "[ ]"}</button>
         </div>
         <button
           id="menu-toggle"
@@ -1568,7 +1566,7 @@
               rect: contentRect(),
             }).catch(console.error)}
           title="More"
-        >Ã¢â€¹Â¯</button>
+        >...</button>
       </div>
 
       {#if suggestionsOpen && suggestions.length > 0}
@@ -1624,9 +1622,9 @@
           <span id="find-count" class="count">
             {#if findQuery && findCount === 0}0{:else if findCount > 0}{findActive > 0 ? `${findActive}/${findCount}` : findCount}{/if}
           </span>
-          <button type="button" onclick={() => stepFind(false)} title="Previous match" disabled={!findQuery}>Ã¢â€ â€˜</button>
-          <button type="button" onclick={() => stepFind(true)} title="Next match" disabled={!findQuery}>Ã¢â€ â€œ</button>
-          <button type="button" onclick={closeFind} title="Close find">Ãƒâ€”</button>
+          <button type="button" onclick={() => stepFind(false)} title="Previous match" disabled={!findQuery}>&lt;</button>
+          <button type="button" onclick={() => stepFind(true)} title="Next match" disabled={!findQuery}>&gt;</button>
+          <button type="button" onclick={closeFind} title="Close find">x</button>
         </div>
       {/if}
 
@@ -1640,7 +1638,7 @@
                 historyQuery = (event.currentTarget as HTMLInputElement).value;
                 loadHistory(historyQuery);
               }}
-              placeholder="Search historyÃ¢â‚¬Â¦"
+              placeholder="Search history..."
               spellcheck="false"
               autocomplete="off"
             />
@@ -1667,7 +1665,7 @@
           <div class="panel-head">
             <span class="panel-title">Bookmarks</span>
             <button type="button" onclick={bookmarkCurrent} disabled={activeId === null}>
-              {currentBookmarked ? "Remove this page" : "Bookmark this page"}
+              {currentBookmarked ? "[*]" : "[ ]"}
             </button>
             <button type="button" onclick={toggleBookmarks}>Close</button>
           </div>
@@ -1678,7 +1676,7 @@
                   <span class="entry-title">{entry.title || entry.url}</span>
                   <span class="entry-url">{entry.url}</span>
                 </button>
-                <button type="button" class="remove" onclick={() => removeBookmark(entry)} title="Remove bookmark">Ãƒâ€”</button>
+                <button type="button" class="remove" onclick={() => removeBookmark(entry)} title="Remove bookmark">x</button>
               </li>
             {:else}
               <li class="muted">No bookmarks yet.</li>
@@ -1696,7 +1694,7 @@
               spellcheck="false"
             />
             <button type="submit" disabled={extensionBusy || !extensionInput.trim()}>
-              {extensionBusy ? "InstallingÃ¢â‚¬Â¦" : "Install"}
+              {extensionBusy ? "Installing..." : "Install"}
             </button>
             <button type="button" onclick={restartApp} title="Restart to load installed extensions">
               Restart
@@ -2053,16 +2051,8 @@
     transition: flex-grow 0.18s ease;
   }
 
-  .address-icon {
-    position: absolute;
-    left: 14px;
-    color: #6f6f78;
-    font-size: 15px;
-    pointer-events: none;
-  }
-
   #address {
-    padding-left: 34px;
+    padding-left: 14px;
     padding-right: 40px;
   }
 
