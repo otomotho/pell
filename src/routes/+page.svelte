@@ -1909,8 +1909,11 @@
     color: #fff;
   }
 
+  /* Three sides only: the group's underline owns the bottom edge. */
   .tab.split {
-    outline: 1px dashed #5b8def;
+    outline: none;
+    border: 1px dashed #5b8def;
+    border-bottom-color: transparent;
   }
 
   .tab.sleeping {
@@ -2097,18 +2100,20 @@
   }
 
   /* One hairline under the whole group - chip and tabs - says they belong
-     together; it only shows while the group is expanded. */
+     together; it only shows while the group is expanded. A real border, not a
+     shadow, so a selected tab can never cover it. */
   .group-run {
     display: flex;
     align-items: center;
     gap: 2px;
     padding: 0 2px;
-    border-radius: 8px;
-    transition: box-shadow 0.15s;
+    border-bottom: 2px solid transparent;
+    border-radius: 8px 8px 0 0;
+    transition: border-color 0.15s;
   }
 
   .group-run.open {
-    box-shadow: inset 0 -2px 0 var(--group-color);
+    border-bottom-color: var(--group-color);
   }
 
   .group-chip-name {
