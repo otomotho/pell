@@ -1470,21 +1470,21 @@
       {@render tabButton(tab)}
     {/each}
     {#each groups as group (group.id)}
-      <button
-        class="group-chip"
-        class:open={!group.collapsed}
-        type="button"
-        onclick={() => toggleGroup(group.id)}
-        title={group.collapsed ? `Expand ${group.name}` : `Collapse ${group.name}`}
-        style="--group-color: {group.color}"
-      >
-        <span class="group-dot" style="background: {group.color}"></span>
-        <span class="group-chip-name">{group.name}</span>
-        <span class="group-count">{tabsInGroup(group.id).length}</span>
-      </button>
-      {#each visibleGroupTabs(group.id) as tab (tab.id)}
-        {@render tabButton(tab)}
-      {/each}
+      <span class="group-run" class:open={!group.collapsed} style="--group-color: {group.color}">
+        <button
+          class="group-chip"
+          type="button"
+          onclick={() => toggleGroup(group.id)}
+          title={group.collapsed ? `Expand ${group.name}` : `Collapse ${group.name}`}
+        >
+          <span class="group-dot" style="background: {group.color}"></span>
+          <span class="group-chip-name">{group.name}</span>
+          <span class="group-count">{tabsInGroup(group.id).length}</span>
+        </button>
+        {#each visibleGroupTabs(group.id) as tab (tab.id)}
+          {@render tabButton(tab)}
+        {/each}
+      </span>
     {/each}
   {:else}
     {#each ungroupedTabs() as tab (tab.id)}
@@ -2096,10 +2096,19 @@
     background: #26262c;
   }
 
-  /* A hairline in the group colour shows that its tabs are expanded. */
-  .group-chip.open {
+  /* One hairline under the whole group - chip and tabs - says they belong
+     together; it only shows while the group is expanded. */
+  .group-run {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 2px;
+    border-radius: 8px;
+    transition: box-shadow 0.15s;
+  }
+
+  .group-run.open {
     box-shadow: inset 0 -2px 0 var(--group-color);
-    color: #e6e6e6;
   }
 
   .group-chip-name {
