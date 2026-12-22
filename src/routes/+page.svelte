@@ -2108,7 +2108,7 @@
     gap: 2px;
     padding: 0 2px;
     border-bottom: 2px solid transparent;
-    border-radius: 8px 8px 0 0;
+    border-radius: 8px;
     transition: border-color 0.15s;
   }
 
