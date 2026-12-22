@@ -40,6 +40,8 @@ pub struct TabInfo {
     pub title: String,
     /// Whether the page finished loading; `tab-updated` fires on start too.
     pub finished: bool,
+    /// The site's icon URL, when it declares one.
+    pub favicon: Option<String>,
 }
 
 /// One visible page and where it draws.
@@ -623,9 +625,12 @@ impl ContentEngine for TauriEngine {
                 let webview = webview.clone();
                 let hidden = hidden.clone();
                 let url = payload.url().to_string();
-                let title = title_of(payload.url());
+                let fallback = title_of(payload.url());
                 let finished = payload.event() == PageLoadEvent::Finished;
                 tauri::async_runtime::spawn(async move {
+                    // The page's own title and icon beat the host name.
+                    let title = document_title(&webview, &fallback);
+                    let favicon = favicon_uri(&webview);
                     let _ = app.emit(
                         "tab-updated",
                         TabInfo {
@@ -633,6 +638,7 @@ impl ContentEngine for TauriEngine {
                             title,
                             url,
                             finished,
+                            favicon,
                         },
                     );
                     if finished
@@ -693,6 +699,7 @@ impl ContentEngine for TauriEngine {
             url: url.to_string(),
             title: title_of(&url),
             finished: false,
+            favicon: None,
         })
     }
 
@@ -985,6 +992,41 @@ fn complete_permission(waiting: WaitingPermission, allow: bool) {
             .SetState(if allow { allow_state } else { deny_state });
         let _ = waiting.deferer.Complete();
     }
+}
+
+/// The document's own title, or `fallback` when it has none.
+fn document_title(webview: &Webview, fallback: &str) -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = webview.with_webview(move |wv| unsafe {
+        let mut title = String::new();
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            title = com::get(|p| core.DocumentTitle(p));
+        }
+        let _ = tx.send(title);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2))
+        .ok()
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+/// The page's declared icon URL, if any.
+fn favicon_uri(webview: &Webview) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = webview.with_webview(move |wv| unsafe {
+        let mut uri = String::new();
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(core) =
+                core.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_15>()
+            {
+                uri = com::get(|p| core.FaviconUri(p));
+            }
+        }
+        let _ = tx.send(uri);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2))
+        .ok()
+        .filter(|uri| !uri.is_empty())
 }
 
 /// Human name of a WebView2 permission kind.

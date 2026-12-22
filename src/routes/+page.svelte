@@ -17,9 +17,11 @@
     groupId: number | null;
     /// Opened in a throwaway WebView2 profile.
     private: boolean;
+    /// The site's icon URL, when it declares one.
+    favicon: string | null;
   };
   type TabGroup = { id: number; name: string; color: string; collapsed: boolean };
-  type TabInfo = { id: number; url: string; title: string; finished: boolean };
+  type TabInfo = { id: number; url: string; title: string; finished: boolean; favicon: string | null };
   type HistoryEntry = { url: string; title: string; at: number };
   type Rect = { x: number; y: number; width: number; height: number };
   type SessionGroup = { name: string; color: string; collapsed: boolean };
@@ -310,6 +312,7 @@
       lastUsed: Date.now(),
       groupId: null,
       private: privateTab,
+      favicon: null,
     });
     autoGroupTabs();
     activeId = info.id;
@@ -1211,7 +1214,12 @@
     const stopTabUpdates = listen<TabInfo>("tab-updated", (event) => {
       tabs = tabs.map((t) =>
         t.id === event.payload.id
-          ? { ...t, title: event.payload.title, url: t.loaded ? event.payload.url : t.url }
+          ? {
+              ...t,
+              title: event.payload.title,
+              url: t.loaded ? event.payload.url : t.url,
+              favicon: event.payload.favicon ?? t.favicon,
+            }
           : t,
       );
       if (activeId === event.payload.id)
@@ -1311,6 +1319,11 @@
     }}
     title={tab.discarded ? `${tab.url} (asleep)` : tab.url}
   >
+    {#if tab.favicon}
+      <img class="favicon" src={tab.favicon} alt="" />
+    {:else}
+      <span class="favicon fallback">{(tab.title || "?").charAt(0).toUpperCase()}</span>
+    {/if}
     {#if tab.private}<span class="badge">🕶</span>{/if}
     {#if tab.discarded}<span class="zzz">💤</span>{/if}
     <span class="title">{tab.title || "New tab"}</span>
@@ -1910,6 +1923,23 @@
 
   .badge {
     font-size: 11px;
+  }
+
+  .favicon {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+  }
+
+  .favicon.fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #2f2f36;
+    color: #c9c9d0;
+    font-size: 9px;
+    font-weight: 600;
   }
 
   .zzz {
