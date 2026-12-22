@@ -1466,6 +1466,7 @@
         <button id="forward" type="button" onclick={forward} disabled={activeId === null} title="Forward">→</button>
         <button id="reload" type="button" onclick={reload} disabled={activeId === null} title="Reload">⟳</button>
         <div class="address-wrap">
+          <span class="address-icon" aria-hidden="true">⌕</span>
           <input
             id="address"
             bind:this={addressInput}
@@ -1480,15 +1481,16 @@
             onkeydown={addressKeydown}
             onblur={() => (suggestionsOpen = false)}
           />
+          <button
+            id="bookmark-page"
+            type="button"
+            class="address-star"
+            class:on={currentBookmarked}
+            onclick={bookmarkCurrent}
+            disabled={activeId === null}
+            title="Bookmark this page"
+          >{currentBookmarked ? "★" : "☆"}</button>
         </div>
-        <button
-          id="bookmark-page"
-          type="button"
-          class:on={currentBookmarked}
-          onclick={bookmarkCurrent}
-          disabled={activeId === null}
-          title="Bookmark this page"
-        >{currentBookmarked ? "★" : "☆"}</button>
         <button
           id="menu-toggle"
           type="button"
@@ -2087,9 +2089,46 @@
   .address-wrap {
     position: relative;
     display: flex;
+    align-items: center;
     flex: 1;
     min-width: 220px;
     transition: flex-grow 0.18s ease;
+  }
+
+  .address-icon {
+    position: absolute;
+    left: 14px;
+    color: #6f6f78;
+    font-size: 15px;
+    pointer-events: none;
+  }
+
+  #address {
+    padding-left: 34px;
+    padding-right: 40px;
+  }
+
+  .address-star {
+    position: absolute;
+    right: 4px;
+    height: 26px;
+    min-width: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #9a9aa3;
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  .address-star:hover:not(:disabled) {
+    background: #26262c;
+    color: #fff;
+  }
+
+  .address-star.on {
+    color: #f5c542;
   }
 
   .address-wrap:focus-within {
