@@ -859,6 +859,8 @@
       if (!group) {
         group = makeGroup(category.name);
         group.color = category.color;
+        // A fresh auto group stays folded: one slim line, not a wall of tabs.
+        group.collapsed = true;
       }
       tab.groupId = group.id;
       changed = true;
@@ -1955,11 +1957,16 @@
   .group-head {
     display: flex;
     align-items: center;
-    gap: 3px;
-    padding: 2px 2px 2px 4px;
-    color: #b9b9c0;
-    font-size: 12px;
+    gap: 2px;
+    min-height: 18px;
+    padding: 0 2px;
+    color: #9a9aa3;
+    font-size: 11px;
     white-space: nowrap;
+  }
+
+  .group-head:hover {
+    color: #d6d6dc;
   }
 
   .group-toggle,
@@ -1981,16 +1988,25 @@
   }
 
   .group-name {
-    max-width: 130px;
+    max-width: 110px;
     overflow: hidden;
-    font-weight: 600;
+    font-weight: 500;
     text-overflow: ellipsis;
+  }
+
+  .group-action {
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  .group-head:hover .group-action {
+    opacity: 1;
   }
 
   .group-dot {
     flex: none;
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
   }
 
