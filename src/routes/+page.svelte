@@ -1501,6 +1501,13 @@
       {#if menuOpen}
         <div class="menu">
           <section class="menu-section">
+            <h3>Open</h3>
+            <div class="row">
+              <button id="menu-new-tab" type="button" onclick={() => { newTab(); menuOpen = false; }}>New tab</button>
+              <button id="menu-new-private" type="button" onclick={() => { openTab("about:blank", false, true); menuOpen = false; }}>New private tab</button>
+            </div>
+          </section>
+          <section class="menu-section">
             <h3>Page</h3>
             <div class="row">
               <input
